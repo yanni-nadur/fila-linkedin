@@ -206,7 +206,7 @@ export function App()
                     <span style={{ width: `${meterWidth}%` }} />
                 </div>
                 <p className="mix">
-                    {quota.recruiterBr} recrutadores BR · {quota.recruiterAbroad} fora · {quota.engineer} engenharia
+                    {quota.recruiterBr} recrutadores BR · {quota.recruiterAbroad} fora · {quota.techLeader} liderança
                 </p>
             </section>
 
@@ -269,7 +269,13 @@ export function App()
                     ? <p className="empty">Carregando a fila…</p>
                     : null}
                 {state !== null && queueArray.length === 0
-                    ? <p className="empty">A fila de hoje ainda não foi montada.</p>
+                    ? (
+                        <p className="empty">
+                            {state.todayQueueOn === today
+                                ? "A montagem rodou, mas ninguém entrou na fila. Clique de novo em Montar fila de hoje."
+                                : "A fila de hoje ainda não foi montada. Clique em Montar fila de hoje."}
+                        </p>
+                    )
                     : null}
                 {queueArray.map(function (entry, index)
                 {

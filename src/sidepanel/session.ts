@@ -6,6 +6,8 @@ import { shouldPauseForAcceptance } from "../domain/acceptance";
 import { getTodayIsoDate } from "../domain/dates";
 import { getWarmupDayNumber } from "../domain/dates";
 import { applyLimitLock } from "../domain/guards";
+import { clearSearchBudget } from "../domain/guards";
+import { countQueuedOnDate } from "../domain/guards";
 import { DAILY_SEARCH_PAGE_CAP } from "../domain/guards";
 import { ensureWarmup } from "../domain/guards";
 import { expireStaleQueue } from "../domain/guards";
@@ -68,7 +70,11 @@ function explainBuildBlock(
     {
         return `Fila travada até ${state.limitLockedUntil}. O LinkedIn mostrou limite de convites.`;
     }
-    if (state.searchPagesUsedOn === today && state.searchPageCount >= DAILY_SEARCH_PAGE_CAP)
+    if (
+        state.searchPagesUsedOn === today
+        && state.searchPageCount >= DAILY_SEARCH_PAGE_CAP
+        && countQueuedOnDate(state, today) > 0
+    )
     {
         return "As 3 páginas de busca de hoje já foram usadas.";
     }
@@ -81,6 +87,14 @@ export async function loadPanelState(now: Date): Promise<AppState>
 {
     let today = getTodayIsoDate(now);
     let state = expireStaleQueue(ensureWarmup(await readState(), now), today);
+    if (
+        state.searchPagesUsedOn === today
+        && state.searchPageCount >= DAILY_SEARCH_PAGE_CAP
+        && countQueuedOnDate(state, today) === 0
+    )
+    {
+        state = clearSearchBudget(state);
+    }
     await writeState(state);
     return state;
 }
@@ -94,6 +108,10 @@ export async function buildTodayQueue(
 {
     let today = getTodayIsoDate(now);
     let state = expireStaleQueue(ensureWarmup(await readState(), now), today);
+    if (countQueuedOnDate(state, today) === 0)
+    {
+        state = clearSearchBudget(state);
+    }
     await writeState(state);
     if (state.warmupStartedOn === null)
     {
@@ -126,7 +144,7 @@ export async function buildTodayQueue(
     for (let index = 0; index < searchArray.length; index += 1)
     {
         let remaining = getRemainingByBucket(working, quota, today);
-        let remainingTotal = remaining.recruiterBr + remaining.recruiterAbroad + remaining.engineer;
+        let remainingTotal = remaining.recruiterBr + remaining.recruiterAbroad + remaining.techLeader;
         if (remainingTotal === 0)
         {
             working = {
@@ -149,13 +167,15 @@ export async function buildTodayQueue(
         );
         if (isFailure(response))
         {
-            working = {
-                ...working,
-                searchPagesUsedOn: today,
-                searchPageCount: pageNumber
-            };
             await writeState(working);
             throw new Error(response.error);
+        }
+        if (response.cardArray.length === 0 && !response.emptyState)
+        {
+            await writeState(working);
+            throw new Error(
+                `Não li nenhum card em “${search.label}”. Recarregue a aba do LinkedIn e tente montar a fila de novo.`
+            );
         }
 
         let bucketedArray: BucketedCard[] = [];
@@ -167,6 +187,7 @@ export async function buildTodayQueue(
                 headlineText: card.headlineText,
                 locationText: card.locationText,
                 degreeText: card.degreeText,
+                insightText: card.insightText,
                 searchUrl: search.url,
                 quotaBucket: search.quotaBucket
             });
@@ -180,21 +201,19 @@ export async function buildTodayQueue(
         await writeState(working);
     }
 
-    let queuedCount = 0;
-    for (let profileUrl of working.todayQueueUrlArray)
+    let queuedCount = countQueuedOnDate(working, today);
+    if (queuedCount === 0)
     {
-        let entry = working.entryByUrlMap[profileUrl];
-        if (entry !== undefined && entry.status === "queued")
-        {
-            queuedCount += 1;
-        }
+        working = clearSearchBudget(working);
+        await writeState(working);
+        return {
+            state: working,
+            noticeText: "Nenhuma pessoa qualificada nessas páginas. As buscas não foram consumidas — tente de novo."
+        };
     }
-    let noticeText = queuedCount === 0
-        ? "Nenhuma pessoa qualificada nessas páginas. Amanhã a busca muda."
-        : `Fila pronta. ${queuedCount} convite(s) esperando o seu clique.`;
     return {
         state: working,
-        noticeText: noticeText
+        noticeText: `Fila pronta. ${queuedCount} convite(s) esperando o seu clique.`
     };
 }
 

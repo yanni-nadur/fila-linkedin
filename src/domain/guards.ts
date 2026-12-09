@@ -195,7 +195,7 @@ export function getRemainingByBucket(
     let used = {
         recruiterBr: 0,
         recruiterAbroad: 0,
-        engineer: 0
+        techLeader: 0
     };
 
     for (let entry of Object.values(state.entryByUrlMap))
@@ -214,7 +214,36 @@ export function getRemainingByBucket(
     return {
         recruiterBr: Math.max(0, quota.recruiterBr - used.recruiterBr),
         recruiterAbroad: Math.max(0, quota.recruiterAbroad - used.recruiterAbroad),
-        engineer: Math.max(0, quota.engineer - used.engineer)
+        techLeader: Math.max(0, quota.techLeader - used.techLeader)
+    };
+}
+
+// ~~
+
+export function countQueuedOnDate(
+    state: AppState,
+    today: string
+): number
+{
+    let count = 0;
+    for (let entry of Object.values(state.entryByUrlMap))
+    {
+        if (entry.status === "queued" && entry.queuedOn === today)
+        {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+// ~~
+
+export function clearSearchBudget(state: AppState): AppState
+{
+    return {
+        ...state,
+        searchPagesUsedOn: null,
+        searchPageCount: 0
     };
 }
 
