@@ -8,7 +8,7 @@ import { getWarmupDayNumber } from "./dates";
 export type DailyQuota = {
     recruiterBr: number;
     recruiterAbroad: number;
-    engineer: number;
+    techLeader: number;
     dailyTotal: number;
     weeklyCap: number;
 };
@@ -16,7 +16,7 @@ export type DailyQuota = {
 type PhaseQuota = {
     recruiterBr: number;
     recruiterAbroad: number;
-    engineer: number;
+    techLeader: number;
     dailyTotal: number;
 };
 
@@ -26,19 +26,19 @@ const PHASE_QUOTA_ARRAY: PhaseQuota[] = [
     {
         recruiterBr: 3,
         recruiterAbroad: 1,
-        engineer: 1,
+        techLeader: 1,
         dailyTotal: 5
     },
     {
         recruiterBr: 4,
         recruiterAbroad: 2,
-        engineer: 2,
+        techLeader: 2,
         dailyTotal: 8
     },
     {
         recruiterBr: 5,
         recruiterAbroad: 2,
-        engineer: 3,
+        techLeader: 3,
         dailyTotal: 10
     }
 ];
@@ -115,7 +115,7 @@ export function getQuotaForDay(
     return {
         recruiterBr: phase.recruiterBr,
         recruiterAbroad: phase.recruiterAbroad,
-        engineer: phase.engineer,
+        techLeader: phase.techLeader,
         dailyTotal: phase.dailyTotal,
         weeklyCap: weeklyCap
     };

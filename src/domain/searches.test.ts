@@ -18,7 +18,7 @@ describe("searches", function ()
         })).toEqual([
             "recruiterBr",
             "recruiterAbroad",
-            "engineer"
+            "techLeader"
         ]);
         expect(new Set(today.map(function (search)
         {

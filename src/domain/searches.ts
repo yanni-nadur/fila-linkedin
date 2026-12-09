@@ -16,38 +16,36 @@ export type SearchDefinition = {
 const BRAZIL_GEO_URN = "106057199";
 
 const RECRUITER_BR_KEYWORD_ARRAY = [
-    "Tech Recruiter Full Stack",
-    "Tech Recruiter .NET",
-    "Tech Recruiter Node",
-    "Tech Recruiter React",
-    "Tech Recruiter Java",
-    "Tech Recruiter TypeScript",
-    "Talent Acquisition Full Stack",
-    "Talent Acquisition .NET",
-    "Talent Acquisition Node",
-    "Recrutador de TI Java",
-    "Recrutador de TI .NET",
-    "Recrutador de TI React"
+    "Tech Recruiter",
+    "Talent Acquisition",
+    "Technical Recruiter",
+    "Tech Recruiter São Paulo",
+    "Talent Acquisition São Paulo",
+    "Recrutador Tech",
+    "Recrutador de TI",
+    "Tech Talent Acquisition"
 ];
 
 const RECRUITER_ABROAD_KEYWORD_ARRAY = [
-    "Technical Recruiter LATAM .NET",
-    "Technical Recruiter Brazil Node",
-    "Technical Recruiter Latin America React",
-    "Technical Recruiter nearshore Full Stack",
-    "Technical Recruiter remote .NET",
-    "Technical Recruiter LATAM Node"
+    "Technical Recruiter LATAM",
+    "Technical Recruiter Brazil",
+    "Technical Recruiter Latin America",
+    "Technical Recruiter nearshore",
+    "Technical Recruiter remote",
+    "Tech Recruiter LATAM",
+    "Talent Acquisition LATAM"
 ];
 
-const ENGINEER_KEYWORD_ARRAY = [
-    "Desenvolvedor Full Stack TypeScript",
-    "Software Engineer React Node",
-    "Full Stack .NET",
-    "Tech Lead TypeScript",
-    "Desenvolvedor Node React",
-    "Engenheiro de Software .NET C#",
-    "Software Engineer Next.js",
-    "Desenvolvedor Angular AWS"
+const TECH_LEADER_KEYWORD_ARRAY = [
+    "CTO",
+    "Tech Lead",
+    "Engineering Manager",
+    "Head of Engineering",
+    "Tech Manager",
+    "VP Engineering",
+    "Diretor de Tecnologia",
+    "Gerente de Engenharia",
+    "Líder Técnico"
 ];
 
 // -- FUNCTIONS
@@ -111,14 +109,14 @@ export function getSearchCatalog(): SearchDefinition[]
         null,
         "abroad"
     );
-    let engineerArray = buildSearchArray(
-        ENGINEER_KEYWORD_ARRAY,
-        "engineer",
+    let techLeaderArray = buildSearchArray(
+        TECH_LEADER_KEYWORD_ARRAY,
+        "techLeader",
         ["S"],
         BRAZIL_GEO_URN,
-        "eng"
+        "leader"
     );
-    return recruiterBrArray.concat(recruiterAbroadArray, engineerArray);
+    return recruiterBrArray.concat(recruiterAbroadArray, techLeaderArray);
 }
 
 // ~~
@@ -134,14 +132,14 @@ export function getSearchPlanForDay(dayNumber: number): SearchDefinition[]
     {
         return search.quotaBucket === "recruiterAbroad";
     });
-    let engineerArray = catalog.filter(function (search)
+    let techLeaderArray = catalog.filter(function (search)
     {
-        return search.quotaBucket === "engineer";
+        return search.quotaBucket === "techLeader";
     });
 
     let safeDay = dayNumber < 1 ? 1 : dayNumber;
     let recruiterBr = recruiterBrArray[safeDay % recruiterBrArray.length];
     let recruiterAbroad = recruiterAbroadArray[safeDay % recruiterAbroadArray.length];
-    let engineer = engineerArray[safeDay % engineerArray.length];
-    return [recruiterBr, recruiterAbroad, engineer];
+    let techLeader = techLeaderArray[safeDay % techLeaderArray.length];
+    return [recruiterBr, recruiterAbroad, techLeader];
 }

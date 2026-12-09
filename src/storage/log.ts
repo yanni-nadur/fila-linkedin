@@ -23,6 +23,36 @@ function isAppState(value: unknown): value is AppState
 
 // ~~
 
+function migrateState(state: AppState): AppState
+{
+    let entryByUrlMap: AppState["entryByUrlMap"] = {};
+    let changed = false;
+    for (let [profileUrl, entry] of Object.entries(state.entryByUrlMap))
+    {
+        let quotaBucket = entry.quotaBucket as string;
+        if (quotaBucket === "engineer")
+        {
+            changed = true;
+            entryByUrlMap[profileUrl] = {
+                ...entry,
+                quotaBucket: "techLeader"
+            };
+            continue;
+        }
+        entryByUrlMap[profileUrl] = entry;
+    }
+    if (!changed)
+    {
+        return state;
+    }
+    return {
+        ...state,
+        entryByUrlMap: entryByUrlMap
+    };
+}
+
+// ~~
+
 export async function readState(): Promise<AppState>
 {
     let stored = await chrome.storage.local.get(STORAGE_KEY);
@@ -31,7 +61,7 @@ export async function readState(): Promise<AppState>
     {
         return createEmptyState();
     }
-    return value;
+    return migrateState(value);
 }
 
 // ~~

@@ -9,7 +9,8 @@ import type { BucketedCard } from "./types";
 function card(
     slug: string,
     headlineText: string,
-    quotaBucket: BucketedCard["quotaBucket"]
+    quotaBucket: BucketedCard["quotaBucket"],
+    insightText = ""
 ): BucketedCard
 {
     return {
@@ -18,7 +19,8 @@ function card(
         headlineText: headlineText,
         locationText: quotaBucket === "recruiterAbroad" ? "Lisbon, Portugal" : "São Paulo, Brasil",
         degreeText: "2º",
-        searchUrl: "https://www.linkedin.com/search/results/people/?keywords=test",
+        insightText: insightText,
+        searchUrl: "https://www.linkedin.com/search/results/people/?keywords=test&geoUrn=%5B%22106057199%22%5D",
         quotaBucket: quotaBucket
     };
 }
@@ -31,17 +33,17 @@ describe("queue", function ()
     {
         let cardArray = [
             card("low-br", "Recrutador de TI", "recruiterBr"),
-            card("high-br", "Tech Recruiter TypeScript | Nubank", "recruiterBr"),
-            card("abroad", "Technical Recruiter LATAM remote Node", "recruiterAbroad"),
-            card("engineer", "Senior Software Engineer React TypeScript", "engineer"),
-            card("blocked", "Tech Recruiter Java | iFood", "recruiterBr")
+            card("high-br", "Tech Recruiter | Nubank", "recruiterBr", "Actively hiring"),
+            card("abroad", "Technical Recruiter LATAM remote", "recruiterAbroad"),
+            card("leader", "CTO | TypeScript", "techLeader"),
+            card("blocked", "Tech Recruiter | iFood", "recruiterBr")
         ];
         let picked = selectForQuota(
             cardArray,
             {
                 recruiterBr: 1,
                 recruiterAbroad: 1,
-                engineer: 1
+                techLeader: 1
             },
             new Set(["https://www.linkedin.com/in/blocked"])
         );
@@ -50,8 +52,8 @@ describe("queue", function ()
             return item.profileUrl;
         })).toEqual([
             "https://www.linkedin.com/in/high-br",
-            "https://www.linkedin.com/in/abroad",
-            "https://www.linkedin.com/in/engineer"
+            "https://www.linkedin.com/in/leader",
+            "https://www.linkedin.com/in/abroad"
         ]);
     });
 });

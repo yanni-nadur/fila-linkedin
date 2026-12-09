@@ -15,7 +15,7 @@ export function getBucketLabel(quotaBucket: QuotaBucket): string
     {
         return "Recrutador fora";
     }
-    return "Engenharia";
+    return "Liderança tech";
 }
 
 // ~~

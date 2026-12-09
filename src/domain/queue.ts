@@ -41,7 +41,7 @@ export function selectForQuota(
     let countByBucket: RemainingQuota = {
         recruiterBr: 0,
         recruiterAbroad: 0,
-        engineer: 0
+        techLeader: 0
     };
     let pickedUrlSet = new Set<string>();
 

@@ -2,7 +2,7 @@
 
 Extensão de Chrome que monta uma fila diária de conexões e deixa **um clique seu** em cada convite. Não envia sozinha, não escreve nota, não guarda senha e não tem servidor. Tudo fica em `chrome.storage.local`, na sessão do LinkedIn que já está aberta.
 
-O perfil que a busca assume é fullstack sênior (TypeScript, React, Next.js, Node, .NET), no Brasil. Java entra só na busca de recrutador.
+A fila prioriza **Tech Recruiter / Talent Acquisition** (sem exigir stack na headline), com peso extra para **São Paulo**, mais recrutadores LATAM/remote e **liderança tech** (CTO, Tech Lead, Engineering Manager, Head/VP de engenharia) — não outros devs IC. Sinais de hiring no card (ex.: “Actively hiring”) sobem na pontuação. A extensão só lê o card da busca; não abre perfil nem varre posts recentes.
 
 ## Instalar
 
@@ -15,16 +15,16 @@ O perfil que a busca assume é fullstack sênior (TypeScript, React, Next.js, No
 
 ## Rotina do dia
 
-1. Abra o painel e clique em **Montar fila de hoje**. A extensão abre no máximo três páginas de busca (uma de recrutador no Brasil, uma de recrutador fora, uma de engenharia) e lê só o card. Não abre perfil.
+1. Abra o painel e clique em **Montar fila de hoje**. A extensão abre no máximo três páginas de busca (recrutador no Brasil, recrutador fora, liderança tech) e lê só o card. Não abre perfil.
 2. A fila respeita o aquecimento, contado a partir do primeiro dia em que você abre o painel:
-   - dias 1–7: 5 convites (3 BR, 1 fora, 1 engenharia), teto de 40 na semana
+   - dias 1–7: 5 convites (3 BR, 1 fora, 1 liderança), teto de 40 na semana
    - dias 8–14: 8 (4, 2, 2), teto de 50
    - dia 15 em diante: 10 (5, 2, 3), teto de 50
 3. Clique em **Conectar** uma vez por pessoa. O próximo botão só libera depois de 15 segundos. No modal do LinkedIn a extensão aperta enviar sem nota e não preenche texto.
 4. **Pular** tira a pessoa da fila para sempre.
 5. **Atualizar aceites** abre a lista de convites enviados. Quem já apareceu como pendente e saiu da lista conta como aceite. Quem continua pendente depois de três semanas conta como ignorado. A extensão não cancela convite.
 
-As três buscas mudam de um dia para o outro. No mesmo dia elas não são reabertas: isso é o que segura a conta Free longe do limite de uso comercial.
+As três buscas mudam de um dia para o outro. No mesmo dia elas não são reabertas depois que a fila já tem gente: isso é o que segura a conta Free longe do limite de uso comercial. Se a montagem não achar ninguém (ou falhar ao ler os cards), o cupom do dia não é consumido e dá para tentar de novo.
 
 ## Quando parar
 

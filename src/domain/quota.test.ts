@@ -22,21 +22,21 @@ describe("quota", function ()
         expect(getQuotaForDay(1, 0)).toEqual({
             recruiterBr: 3,
             recruiterAbroad: 1,
-            engineer: 1,
+            techLeader: 1,
             dailyTotal: 5,
             weeklyCap: 40
         });
         expect(getQuotaForDay(8, 0)).toEqual({
             recruiterBr: 4,
             recruiterAbroad: 2,
-            engineer: 2,
+            techLeader: 2,
             dailyTotal: 8,
             weeklyCap: 50
         });
         expect(getQuotaForDay(15, 0)).toEqual({
             recruiterBr: 5,
             recruiterAbroad: 2,
-            engineer: 3,
+            techLeader: 3,
             dailyTotal: 10,
             weeklyCap: 50
         });

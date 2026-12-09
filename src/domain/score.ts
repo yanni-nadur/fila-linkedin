@@ -23,21 +23,27 @@ const STACK_PATTERN_ARRAY: RegExp[] = [
 
 const JAVA_PATTERN = /\bjava\b/i;
 
-const TECH_RECRUITER_PATTERN = /tech recruiter|technical recruiter|talent acquisition|recrutador de ti|tech talent|it recruiter|recrutador tech|talent partner/i;
+const TECH_RECRUITER_PATTERN = /tech recruiter|technical recruiter|talent acquisition|recrutador de ti|recrutador tech|tech talent|it recruiter|talent partner/i;
 
 const RECRUITER_SIGNAL_PATTERN = /recruiter|recrutador|recruitment|recrutamento|\btalent\b/i;
 
 const GENERIC_HR_PATTERN = /recursos humanos|human resources|\bhrbp\b|hr generalist|generalista de rh|business partner|people partner|departamento pessoal/i;
 
-const ENGINEER_TITLE_PATTERN = /desenvolvedor|desenvolvedora|software engineer|full[\s-]?stack|tech lead|engenheir[oa] de software|backend|front[\s-]?end/i;
+const TECH_LEADER_TITLE_PATTERN = /\bcto\b|chief technology|tech(?:nology)? manager|engineering manager|head of engineering|head of technology|head of tech|\bvp\b.? engineering|vice president of engineering|diretor(?:a)? de tecnologia|diretor(?:a)? de engenharia|gerente de tecnologia|gerente de engenharia|tech lead|technical lead|l[ií]der t[eé]cnico|engineering director|director of engineering/i;
 
-const SENIORITY_PATTERN = /pleno|s[eê]nior|senior|tech lead|staff|principal|especialista/i;
+const IC_ENGINEER_PATTERN = /software engineer|desenvolvedor|desenvolvedora|engenheir[oa] de software|full[\s-]?stack developer|backend developer|frontend developer|front-end developer/i;
+
+const BRAZIL_GEO_URN = "106057199";
 
 const DISCARD_PATTERN = /estagi[aá]ri|intern\b|trainee|j[uú]nior|\bjunior\b|\bjr\b\.?|comercial|vendedor|sales executive|account executive|mentoria|mentor de carreira|career coach|curso de/i;
 
 const ABROAD_SIGNAL_PATTERN = /latam|latin america|am[eé]rica latina|nearshore|remote|remoto/i;
 
+const SAO_PAULO_NEARBY_PATTERN = /osasco|guarulhos|santo andr[eé]|s[aã]o bernardo|s[aã]o caetano|diadema|mau[aá]|barueri|alphaville|carapicu[ií]ba|tabo[aã]o|cotia|emba[uú]|mogi|suzano|itaquaquecetuba|\bpo[aá]\b|ferraz|ribeir[aã]o pires|santos|campinas|jundia[ií]|s[aã]o jos[eé] dos campos|abc paulista|grande s[aã]o paulo/i;
+
 const BRAZIL_LOCATION_PATTERN = /brasil|brazil|s[aã]o paulo|rio de janeiro|belo horizonte|curitiba|porto alegre|florian[oó]polis|recife|bras[ií]lia|campinas/i;
+
+const HIRING_SIGNAL_PATTERN = /hiring|contratando|we're hiring|estamos contratando|actively hiring|open roles|vagas abertas|recruiting for|looking for (?:engineers?|developers?)/i;
 
 const COMPANY_PATTERN_ARRAY: RegExp[] = [
     /\bnubank\b/i,
@@ -64,7 +70,7 @@ const COMPANY_PATTERN_ARRAY: RegExp[] = [
 
 function readCardText(card: BucketedCard): string
 {
-    return `${card.personName} ${card.headlineText} ${card.locationText}`;
+    return `${card.personName} ${card.headlineText} ${card.locationText} ${card.insightText}`;
 }
 
 // ~~
@@ -121,39 +127,114 @@ function hasKnownCompany(text: string): boolean
 
 // ~~
 
+function searchTargetsBrazil(searchUrl: string): boolean
+{
+    return searchUrl.indexOf(BRAZIL_GEO_URN) !== -1;
+}
+
+// ~~
+
+function hasBrazilSignal(card: BucketedCard): boolean
+{
+    return BRAZIL_LOCATION_PATTERN.test(card.locationText)
+        || BRAZIL_LOCATION_PATTERN.test(card.headlineText)
+        || searchTargetsBrazil(card.searchUrl);
+}
+
+// ~~
+
+function hasHiringSignal(card: BucketedCard): boolean
+{
+    return HIRING_SIGNAL_PATTERN.test(card.headlineText)
+        || HIRING_SIGNAL_PATTERN.test(card.insightText);
+}
+
+// ~~
+
+export function isSaoPauloCapitalLocation(locationText: string): boolean
+{
+    let text = locationText.trim();
+    if (text.length === 0)
+    {
+        return false;
+    }
+    if (SAO_PAULO_NEARBY_PATTERN.test(text))
+    {
+        return false;
+    }
+    if (/^s[aã]o paulo$/i.test(text))
+    {
+        return true;
+    }
+    return /s[aã]o paulo,\s*(s[aã]o paulo|brasil|brazil)\b/i.test(text);
+}
+
+// ~~
+
+export function isSaoPauloNearbyLocation(locationText: string): boolean
+{
+    if (isSaoPauloCapitalLocation(locationText))
+    {
+        return false;
+    }
+    return SAO_PAULO_NEARBY_PATTERN.test(locationText)
+        || /s[aã]o paulo/i.test(locationText);
+}
+
+// ~~
+
+function locationPriorityPoints(card: BucketedCard): number
+{
+    if (card.quotaBucket === "recruiterAbroad")
+    {
+        return 0;
+    }
+    if (isSaoPauloCapitalLocation(card.locationText))
+    {
+        return 8;
+    }
+    if (isSaoPauloNearbyLocation(card.locationText))
+    {
+        return 4;
+    }
+    if (BRAZIL_LOCATION_PATTERN.test(card.locationText) || BRAZIL_LOCATION_PATTERN.test(card.headlineText))
+    {
+        return 2;
+    }
+    return 0;
+}
+
+// ~~
+
 export function findDiscardReason(card: BucketedCard): string | null
 {
     let text = readCardText(card);
-    if (DISCARD_PATTERN.test(text))
+    if (DISCARD_PATTERN.test(card.headlineText))
     {
         return "Fora do perfil: júnior, estágio, comercial ou mentoria.";
     }
 
-    if (card.quotaBucket === "engineer")
+    if (card.quotaBucket === "techLeader")
     {
         if (RECRUITER_SIGNAL_PATTERN.test(card.headlineText) || GENERIC_HR_PATTERN.test(card.headlineText))
         {
             return "Headline de recrutamento ou RH.";
         }
-        if (!ENGINEER_TITLE_PATTERN.test(card.headlineText))
+        if (!TECH_LEADER_TITLE_PATTERN.test(card.headlineText))
         {
-            return "Sem cargo de engenharia.";
-        }
-        if (!SENIORITY_PATTERN.test(card.headlineText))
-        {
-            return "Sem senioridade de pleno, sênior ou tech lead.";
-        }
-        if (countStackHits(text, false) === 0)
-        {
-            return "Sem interseção de stack.";
+            if (IC_ENGINEER_PATTERN.test(card.headlineText))
+            {
+                return "Perfil de IC, não de liderança.";
+            }
+            return "Sem cargo de liderança tech (CTO, Tech Lead, EM, Head…).";
         }
         if (isThirdDegreeOrMore(card.degreeText))
         {
-            return "Engenharia fica restrita a 2º grau.";
+            return "Liderança fica restrita a 2º grau.";
         }
-        if (!BRAZIL_LOCATION_PATTERN.test(card.locationText) && !BRAZIL_LOCATION_PATTERN.test(card.headlineText))
+        if (!hasBrazilSignal(card))
         {
-            return "Engenharia fica restrita ao Brasil.";
+            return "Liderança fica restrita ao Brasil.";
         }
         return null;
     }
@@ -165,7 +246,7 @@ export function findDiscardReason(card: BucketedCard): string | null
 
     if (card.quotaBucket === "recruiterBr")
     {
-        if (!BRAZIL_LOCATION_PATTERN.test(card.locationText) && !BRAZIL_LOCATION_PATTERN.test(card.headlineText))
+        if (!hasBrazilSignal(card))
         {
             return "Recrutador sem sinal de Brasil.";
         }
@@ -190,7 +271,7 @@ export function findDiscardReason(card: BucketedCard): string | null
 export function computeScore(card: BucketedCard): number
 {
     let text = readCardText(card);
-    let includeJava = card.quotaBucket !== "engineer";
+    let includeJava = card.quotaBucket !== "techLeader";
     let stackHitCount = countStackHits(text, includeJava);
     let stackPoints = stackHitCount * 2;
     if (stackPoints > 8)
@@ -198,15 +279,25 @@ export function computeScore(card: BucketedCard): number
         stackPoints = 8;
     }
 
-    let score = stackPoints;
-    if (TECH_RECRUITER_PATTERN.test(text))
+    let score = 0;
+    if (card.quotaBucket === "techLeader")
     {
-        score += 5;
+        score += 6;
+        score += Math.min(4, stackPoints);
     }
-    else if (RECRUITER_SIGNAL_PATTERN.test(text))
+    else
     {
-        score += 2;
+        score += stackPoints;
+        if (TECH_RECRUITER_PATTERN.test(text))
+        {
+            score += 6;
+        }
+        else if (RECRUITER_SIGNAL_PATTERN.test(text))
+        {
+            score += 2;
+        }
     }
+
     if (GENERIC_HR_PATTERN.test(text))
     {
         score -= 5;
@@ -215,17 +306,14 @@ export function computeScore(card: BucketedCard): number
     {
         score += 3;
     }
-    if (card.quotaBucket !== "recruiterAbroad" && BRAZIL_LOCATION_PATTERN.test(text))
-    {
-        score += 2;
-    }
+    score += locationPriorityPoints(card);
     if (isSecondDegree(card.degreeText))
     {
         score += 2;
     }
-    if (card.quotaBucket === "engineer" && SENIORITY_PATTERN.test(card.headlineText))
+    if (hasHiringSignal(card))
     {
-        score += 2;
+        score += 8;
     }
     if (card.quotaBucket === "recruiterAbroad" && ABROAD_SIGNAL_PATTERN.test(text))
     {
@@ -250,6 +338,7 @@ export function scoreCard(card: BucketedCard): ScoredCard
         headlineText: card.headlineText,
         locationText: card.locationText,
         degreeText: card.degreeText,
+        insightText: card.insightText,
         searchUrl: card.searchUrl,
         quotaBucket: card.quotaBucket,
         score: score,

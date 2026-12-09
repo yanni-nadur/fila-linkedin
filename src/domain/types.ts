@@ -1,6 +1,6 @@
 // -- TYPES
 
-export type QuotaBucket = "recruiterBr" | "recruiterAbroad" | "engineer";
+export type QuotaBucket = "recruiterBr" | "recruiterAbroad" | "techLeader";
 
 export type InviteStatus =
     | "queued"
@@ -16,6 +16,7 @@ export type ParsedCard = {
     headlineText: string;
     locationText: string;
     degreeText: string;
+    insightText: string;
     searchUrl: string;
 };
 
