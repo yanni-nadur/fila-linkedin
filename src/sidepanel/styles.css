@@ -1,0 +1,275 @@
+:root {
+    --ink: #17211c;
+    --muted: #4c5d55;
+    --paper-top: #d7ebe3;
+    --paper-side: #d5e2f0;
+    --paper: #f2f7f4;
+    --accent: #0c6b4d;
+    --accent-ink: #f3fbf7;
+    --warn: #8a3b12;
+    --warn-wash: rgba(138, 59, 18, 0.12);
+    --line: rgba(23, 33, 28, 0.14);
+    --display: "Literata", "Iowan Old Style", serif;
+    --body: "Public Sans", "Segoe UI", sans-serif;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+    margin: 0;
+    min-height: 100%;
+}
+
+body {
+    color: var(--ink);
+    font-family: var(--body);
+    background:
+        radial-gradient(900px 280px at 0% -10%, var(--paper-top), transparent 55%),
+        radial-gradient(700px 240px at 100% 0%, var(--paper-side), transparent 50%),
+        var(--paper);
+}
+
+.panel {
+    padding: 22px 18px 28px;
+    animation: settle 480ms ease both;
+}
+
+.masthead {
+    margin-bottom: 18px;
+}
+
+.brand {
+    margin: 0;
+    font-family: var(--display);
+    font-size: 42px;
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    line-height: 0.9;
+}
+
+.masthead h1 {
+    margin: 8px 0 0;
+    font-family: var(--body);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+.lede,
+.mix,
+.searches,
+.footnote,
+.rate,
+.empty,
+.activity,
+.notice {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.lede {
+    margin: 8px 0 0;
+}
+
+.progress {
+    margin-bottom: 16px;
+}
+
+.progress-copy {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.meter,
+.cooldown {
+    height: 4px;
+    margin-top: 8px;
+    background: rgba(23, 33, 28, 0.08);
+    overflow: hidden;
+}
+
+.meter span,
+.cooldown span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 400ms ease;
+}
+
+.mix {
+    margin: 8px 0 0;
+}
+
+.banner,
+.error,
+.guard {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    background: var(--warn-wash);
+    color: var(--warn);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.rate {
+    margin: 0 0 12px;
+}
+
+.primary,
+.secondary,
+.connect,
+.skip {
+    font-family: var(--body);
+    cursor: pointer;
+}
+
+.primary,
+.secondary {
+    width: 100%;
+}
+
+.primary {
+    border: 0;
+    border-radius: 8px;
+    padding: 12px 14px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 15px;
+    font-weight: 600;
+    transition: transform 160ms ease, background 160ms ease;
+}
+
+.primary:hover:not(:disabled) {
+    background: #09573f;
+}
+
+.primary:active:not(:disabled),
+.connect:active:not(:disabled) {
+    transform: translateY(1px);
+}
+
+.primary:disabled,
+.connect:disabled,
+.secondary:disabled,
+.skip:disabled {
+    cursor: default;
+    opacity: 0.45;
+}
+
+.searches,
+.activity,
+.notice,
+.guard {
+    margin: 10px 0 0;
+}
+
+.error {
+    margin-top: 10px;
+}
+
+.queue {
+    margin: 18px 0;
+}
+
+.empty {
+    margin: 0;
+}
+
+.queue-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+    align-items: start;
+    padding: 14px 0;
+    animation: rise 420ms ease both;
+}
+
+.queue-row + .queue-row {
+    box-shadow: inset 0 1px 0 var(--line);
+}
+
+.queue-row h2 {
+    margin: 0;
+    font-family: var(--display);
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+}
+
+.queue-row p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.meta,
+.detail {
+    font-size: 12px;
+}
+
+.actions {
+    display: grid;
+    justify-items: end;
+    gap: 4px;
+}
+
+.connect,
+.skip {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.connect {
+    color: var(--accent);
+}
+
+.skip {
+    color: var(--muted);
+}
+
+.secondary {
+    border: 0;
+    border-radius: 8px;
+    padding: 11px 14px;
+    background: transparent;
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.footnote {
+    margin: 8px 0 0;
+}
+
+@keyframes settle {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes rise {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}

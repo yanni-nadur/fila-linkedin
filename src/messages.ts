@@ -1,0 +1,61 @@
+// -- IMPORTS
+
+import type { ConnectResult } from "./domain/types";
+import type { ParsedCard } from "./domain/types";
+import type { SentInvitation } from "./domain/types";
+
+// -- TYPES
+
+export type ParseSearchRequest = {
+    type: "PARSE_SEARCH";
+};
+
+export type ConnectRequest = {
+    type: "CONNECT";
+    profileUrl: string;
+};
+
+export type ParseInvitationsRequest = {
+    type: "PARSE_INVITATIONS";
+};
+
+export type ExtensionRequest =
+    | ParseSearchRequest
+    | ConnectRequest
+    | ParseInvitationsRequest;
+
+export type ParseSearchResponse = {
+    ok: true;
+    cardArray: ParsedCard[];
+};
+
+export type SentPageSnapshot = {
+    onSentPage: boolean;
+    emptyState: boolean;
+    invitationArray: SentInvitation[];
+};
+
+export type ParseInvitationsResponse = SentPageSnapshot & {
+    ok: true;
+};
+
+export type ExtensionFailure = {
+    ok: false;
+    error: string;
+};
+
+export type ConnectResponse = ConnectResult;
+
+// -- FUNCTIONS
+
+export function isExtensionRequest(value: unknown): value is ExtensionRequest
+{
+    if (typeof value !== "object" || value === null || !("type" in value))
+    {
+        return false;
+    }
+    let typeName = value.type;
+    return typeName === "PARSE_SEARCH"
+        || typeName === "CONNECT"
+        || typeName === "PARSE_INVITATIONS";
+}
