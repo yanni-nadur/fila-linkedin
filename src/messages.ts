@@ -27,6 +27,7 @@ export type ExtensionRequest =
 export type ParseSearchResponse = {
     ok: true;
     cardArray: ParsedCard[];
+    emptyState: boolean;
 };
 
 export type SentPageSnapshot = {

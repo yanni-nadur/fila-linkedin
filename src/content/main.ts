@@ -2,20 +2,41 @@
 
 import { connectFromCard } from "./connect-action";
 import { collectSentInvitations } from "./invitations-parser";
+import { countVisibleProfileLinks } from "./search-parser";
+import { findResultElementArray } from "./search-parser";
+import { isEmptySearchState } from "./search-parser";
 import { parseSearchCards } from "./search-parser";
+import { delay } from "./wait";
+import { waitForCondition } from "./wait";
 import { isExtensionRequest } from "../messages";
 import type { ExtensionRequest } from "../messages";
 
 // -- FUNCTIONS
 
+async function parseSearchPage()
+{
+    await waitForCondition(function ()
+    {
+        return findResultElementArray(document).length > 0
+            || countVisibleProfileLinks(document) > 0
+            || isEmptySearchState(document);
+    }, 40, 250);
+    await delay(400);
+
+    return {
+        ok: true as const,
+        cardArray: parseSearchCards(document, window.location.href),
+        emptyState: isEmptySearchState(document)
+    };
+}
+
+// ~~
+
 async function handleMessage(message: ExtensionRequest)
 {
     if (message.type === "PARSE_SEARCH")
     {
-        return {
-            ok: true as const,
-            cardArray: parseSearchCards(document, window.location.href)
-        };
+        return parseSearchPage();
     }
     if (message.type === "PARSE_INVITATIONS")
     {
