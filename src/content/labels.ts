@@ -52,14 +52,27 @@ export function isSendWithoutNoteLabel(label: string): boolean
 
 export function isPlainSendLabel(label: string): boolean
 {
-    return /^(enviar|send|enviar agora|send now)$/i.test(label.trim());
+    let text = label.trim().toLowerCase();
+    if (text.length === 0)
+    {
+        return false;
+    }
+    if (/adicionar nota|add a note|adicionar uma nota|add note|mensagem|message|e-mail|email|cancelar|cancel|fechar|dismiss|close|pendente|pending/.test(text))
+    {
+        return false;
+    }
+    if (isSendWithoutNoteLabel(text))
+    {
+        return false;
+    }
+    return /\benviar\b|\bsend\b/.test(text);
 }
 
 // ~~
 
 export function isAddNoteLabel(label: string): boolean
 {
-    return /adicionar nota|add a note/i.test(label);
+    return /adicionar nota|add a note|adicionar uma nota|add note/i.test(label);
 }
 
 // ~~

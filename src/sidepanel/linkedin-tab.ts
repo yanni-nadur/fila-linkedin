@@ -125,7 +125,7 @@ export async function navigateTab(
         active: true
     });
     await waitForTabComplete(tabId);
-    await delay(1400);
+    await delay(1800);
 }
 
 // ~~
