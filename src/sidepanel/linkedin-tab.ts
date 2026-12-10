@@ -24,11 +24,14 @@ function isSameLinkedInPage(
     {
         let leftUrl = new URL(left);
         let rightUrl = new URL(right);
+        let leftPage = leftUrl.searchParams.get("page") ?? "1";
+        let rightPage = rightUrl.searchParams.get("page") ?? "1";
         return leftUrl.origin === rightUrl.origin
             && leftUrl.pathname === rightUrl.pathname
             && leftUrl.searchParams.get("keywords") === rightUrl.searchParams.get("keywords")
             && leftUrl.searchParams.get("network") === rightUrl.searchParams.get("network")
-            && leftUrl.searchParams.get("geoUrn") === rightUrl.searchParams.get("geoUrn");
+            && leftUrl.searchParams.get("geoUrn") === rightUrl.searchParams.get("geoUrn")
+            && leftPage === rightPage;
     }
     catch
     {

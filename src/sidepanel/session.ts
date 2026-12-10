@@ -7,23 +7,30 @@ import { getTodayIsoDate } from "../domain/dates";
 import { getWarmupDayNumber } from "../domain/dates";
 import { applyLimitLock } from "../domain/guards";
 import { clearSearchBudget } from "../domain/guards";
+import { countQueuedByBucket } from "../domain/guards";
 import { countQueuedOnDate } from "../domain/guards";
-import { DAILY_SEARCH_PAGE_CAP } from "../domain/guards";
+import { countSentOnDate } from "../domain/guards";
+import { countSentSince } from "../domain/guards";
 import { ensureWarmup } from "../domain/guards";
 import { expireStaleQueue } from "../domain/guards";
 import { evaluateSendGuard } from "../domain/guards";
 import { getBlockedUrlSet } from "../domain/guards";
-import { getRemainingByBucket } from "../domain/guards";
 import { isLimitLockActive } from "../domain/guards";
 import { markAlreadyPending } from "../domain/guards";
 import { markSent } from "../domain/guards";
 import { markSkipped } from "../domain/guards";
 import { withQueuedCards } from "../domain/guards";
 import { SENT_INVITATIONS_URL } from "../domain/linkedin";
+import type { FilterOption } from "../domain/filters";
 import { getQuotaForDay } from "../domain/quota";
 import { getWeekStartIsoDate } from "../domain/quota";
+import { getOpenByBucket } from "../domain/queue";
+import { getOpenSuggestionCount } from "../domain/queue";
+import { getWindowTargetByBucket } from "../domain/queue";
 import { selectForQuota } from "../domain/queue";
+import { selectTopCards } from "../domain/queue";
 import { getSearchPlanForDay } from "../domain/searches";
+import { withSearchPage } from "../domain/searches";
 import type { BucketedCard } from "../domain/types";
 import type { AppState } from "../domain/types";
 import type { ExtensionFailure } from "../messages";
@@ -42,6 +49,10 @@ export type SessionNotice = {
     state: AppState;
     noticeText: string;
 };
+
+// -- CONSTANTS
+
+const MAX_RESULT_PAGE = 4;
 
 // -- FUNCTIONS
 
@@ -64,19 +75,11 @@ function explainBuildBlock(
 {
     if (state.acceptancePaused || shouldPauseForAcceptance(state, today))
     {
-        return "A taxa de aceite ficou abaixo de 25%. A fila não monta outra busca até isso mudar.";
+        return "Aceite abaixo de 25%. Ajuste os filtros antes de montar de novo.";
     }
     if (isLimitLockActive(state.limitLockedUntil, today))
     {
-        return `Fila travada até ${state.limitLockedUntil}. O LinkedIn mostrou limite de convites.`;
-    }
-    if (
-        state.searchPagesUsedOn === today
-        && state.searchPageCount >= DAILY_SEARCH_PAGE_CAP
-        && countQueuedOnDate(state, today) > 0
-    )
-    {
-        return "As 3 páginas de busca de hoje já foram usadas.";
+        return `Travada até ${state.limitLockedUntil} por limite do LinkedIn.`;
     }
     return null;
 }
@@ -87,14 +90,6 @@ export async function loadPanelState(now: Date): Promise<AppState>
 {
     let today = getTodayIsoDate(now);
     let state = expireStaleQueue(ensureWarmup(await readState(), now), today);
-    if (
-        state.searchPagesUsedOn === today
-        && state.searchPageCount >= DAILY_SEARCH_PAGE_CAP
-        && countQueuedOnDate(state, today) === 0
-    )
-    {
-        state = clearSearchBudget(state);
-    }
     await writeState(state);
     return state;
 }
@@ -103,15 +98,12 @@ export async function loadPanelState(now: Date): Promise<AppState>
 
 export async function buildTodayQueue(
     now: Date,
-    onActivity: (activityText: string) => void
+    onActivity: (activityText: string) => void,
+    filterArray: FilterOption[]
 ): Promise<SessionNotice>
 {
     let today = getTodayIsoDate(now);
-    let state = expireStaleQueue(ensureWarmup(await readState(), now), today);
-    if (countQueuedOnDate(state, today) === 0)
-    {
-        state = clearSearchBudget(state);
-    }
+    let state = clearSearchBudget(expireStaleQueue(ensureWarmup(await readState(), now), today));
     await writeState(state);
     if (state.warmupStartedOn === null)
     {
@@ -129,91 +121,186 @@ export async function buildTodayQueue(
 
     let dayNumber = getWarmupDayNumber(state.warmupStartedOn, today);
     let quota = getQuotaForDay(dayNumber, state.capStepDown);
-    let usedCount = state.searchPagesUsedOn === today ? state.searchPageCount : 0;
-    let searchArray = getSearchPlanForDay(dayNumber).slice(usedCount);
-    if (searchArray.length === 0)
+    let sentCount = countSentOnDate(state, today);
+    if (sentCount >= quota.dailyTotal)
     {
         return {
             state: state,
-            noticeText: "As 3 páginas de busca de hoje já foram usadas."
+            noticeText: "Cota de hoje já foi usada."
         };
     }
-    let tabId = await ensureLinkedInTab(searchArray[0].url);
+
+    let weekStart = getWeekStartIsoDate(state.warmupStartedOn, today);
+    if (countSentSince(state, weekStart, today) >= quota.weeklyCap)
+    {
+        return {
+            state: state,
+            noticeText: "O teto da semana já foi usado."
+        };
+    }
+
+    let queuedAtStart = countQueuedOnDate(state, today);
+    if (getOpenSuggestionCount(queuedAtStart, sentCount, quota.dailyTotal) === 0)
+    {
+        return {
+            state: state,
+            noticeText: "A mesa já tem 5 sugestões. Envie ou pule alguém para abrir espaço."
+        };
+    }
+
+    let planArray = getSearchPlanForDay(dayNumber, filterArray);
+    if (planArray.length === 0)
+    {
+        return {
+            state: state,
+            noticeText: "Preencha pelo menos uma posição."
+        };
+    }
+
+    let tabId = await ensureLinkedInTab(withSearchPage(planArray[0].url, 1));
     let working = state;
 
-    for (let index = 0; index < searchArray.length; index += 1)
+    async function readSearchPage(
+        pageNumber: number,
+        anyBucket: boolean
+    ): Promise<{ sawCard: boolean; addedCount: number }>
     {
-        let remaining = getRemainingByBucket(working, quota, today);
-        let remainingTotal = remaining.recruiterBr + remaining.recruiterAbroad + remaining.techLeader;
-        if (remainingTotal === 0)
+        let sawCard = false;
+        let addedCount = 0;
+        for (let index = 0; index < planArray.length; index += 1)
         {
-            working = {
-                ...working,
-                searchPagesUsedOn: today,
-                searchPageCount: DAILY_SEARCH_PAGE_CAP
-            };
+            let openCount = getOpenSuggestionCount(
+                countQueuedOnDate(working, today),
+                countSentOnDate(working, today),
+                quota.dailyTotal
+            );
+            if (openCount === 0)
+            {
+                break;
+            }
+
+            let search = planArray[index];
+            let searchUrl = withSearchPage(search.url, pageNumber);
+            onActivity(`Página ${pageNumber}: ${search.label}`);
+            await navigateTab(tabId, searchUrl);
+            let response = await sendTabMessage<ParseSearchResponse | ExtensionFailure>(
+                tabId,
+                { type: "PARSE_SEARCH" },
+                true
+            );
+            if (isFailure(response))
+            {
+                await writeState(working);
+                throw new Error(response.error);
+            }
+            if (response.cardArray.length === 0 && !response.emptyState && pageNumber === 1)
+            {
+                await writeState(working);
+                throw new Error(
+                    `Não li cards em “${search.label}”. Recarregue a aba do LinkedIn e tente de novo.`
+                );
+            }
+            if (response.cardArray.length === 0)
+            {
+                continue;
+            }
+
+            sawCard = true;
+            let bucketedArray: BucketedCard[] = [];
+            for (let card of response.cardArray)
+            {
+                bucketedArray.push({
+                    profileUrl: card.profileUrl,
+                    personName: card.personName,
+                    headlineText: card.headlineText,
+                    locationText: card.locationText,
+                    degreeText: card.degreeText,
+                    insightText: card.insightText,
+                    searchUrl: searchUrl,
+                    quotaBucket: search.quotaBucket
+                });
+            }
+
+            let blockedUrlSet = getBlockedUrlSet(working);
+            let pickedArray = anyBucket
+                ? selectTopCards(bucketedArray, openCount, blockedUrlSet, filterArray)
+                : selectForQuota(
+                    bucketedArray,
+                    getOpenByBucket(
+                        getWindowTargetByBucket(quota),
+                        countQueuedByBucket(working, today)
+                    ),
+                    blockedUrlSet,
+                    filterArray
+                );
+            if (pickedArray.length > openCount)
+            {
+                pickedArray = pickedArray.slice(0, openCount);
+            }
+            if (pickedArray.length === 0)
+            {
+                continue;
+            }
+
+            working = withQueuedCards(working, pickedArray, today, pageNumber);
             await writeState(working);
+            addedCount += pickedArray.length;
+        }
+
+        return {
+            sawCard: sawCard,
+            addedCount: addedCount
+        };
+    }
+
+    for (let pageNumber = 1; pageNumber <= MAX_RESULT_PAGE; pageNumber += 1)
+    {
+        let openCount = getOpenSuggestionCount(
+            countQueuedOnDate(working, today),
+            countSentOnDate(working, today),
+            quota.dailyTotal
+        );
+        if (openCount === 0)
+        {
             break;
         }
 
-        let search = searchArray[index];
-        let pageNumber = usedCount + index + 1;
-        onActivity(`Lendo busca ${pageNumber} de ${DAILY_SEARCH_PAGE_CAP}: ${search.label}`);
-        await navigateTab(tabId, search.url);
-        let response = await sendTabMessage<ParseSearchResponse | ExtensionFailure>(
-            tabId,
-            { type: "PARSE_SEARCH" },
-            true
+        let bucketPass = await readSearchPage(pageNumber, false);
+        openCount = getOpenSuggestionCount(
+            countQueuedOnDate(working, today),
+            countSentOnDate(working, today),
+            quota.dailyTotal
         );
-        if (isFailure(response))
+        let anyPass = openCount === 0
+            ? { sawCard: false, addedCount: 0 }
+            : await readSearchPage(pageNumber, true);
+        if (!bucketPass.sawCard && !anyPass.sawCard)
         {
-            await writeState(working);
-            throw new Error(response.error);
+            break;
         }
-        if (response.cardArray.length === 0 && !response.emptyState)
-        {
-            await writeState(working);
-            throw new Error(
-                `Não li nenhum card em “${search.label}”. Recarregue a aba do LinkedIn e tente montar a fila de novo.`
-            );
-        }
-
-        let bucketedArray: BucketedCard[] = [];
-        for (let card of response.cardArray)
-        {
-            bucketedArray.push({
-                profileUrl: card.profileUrl,
-                personName: card.personName,
-                headlineText: card.headlineText,
-                locationText: card.locationText,
-                degreeText: card.degreeText,
-                insightText: card.insightText,
-                searchUrl: search.url,
-                quotaBucket: search.quotaBucket
-            });
-        }
-        let pickedArray = selectForQuota(
-            bucketedArray,
-            remaining,
-            getBlockedUrlSet(working)
-        );
-        working = withQueuedCards(working, pickedArray, today, pageNumber);
-        await writeState(working);
     }
 
     let queuedCount = countQueuedOnDate(working, today);
-    if (queuedCount === 0)
+    let addedCount = queuedCount - queuedAtStart;
+    if (addedCount <= 0)
     {
         working = clearSearchBudget(working);
         await writeState(working);
         return {
             state: working,
-            noticeText: "Nenhuma pessoa qualificada nessas páginas. As buscas não foram consumidas — tente de novo."
+            noticeText: "Ninguém novo nessas páginas. Ajuste as posições ou tente de novo."
+        };
+    }
+    if (addedCount === 1)
+    {
+        return {
+            state: working,
+            noticeText: `1 sugestão nova. ${queuedCount} na mesa.`
         };
     }
     return {
         state: working,
-        noticeText: `Fila pronta. ${queuedCount} convite(s) esperando o seu clique.`
+        noticeText: `${addedCount} sugestões novas. ${queuedCount} na mesa.`
     };
 }
 
@@ -337,11 +424,13 @@ export async function syncAcceptances(
     }
     if (!response.onSentPage)
     {
-        throw new Error("Não cheguei na página de convites enviados.");
+        throw new Error("Abra a aba de convites enviados no LinkedIn e tente de novo.");
     }
     if (response.invitationArray.length === 0 && !response.emptyState)
     {
-        throw new Error("Não li convites nessa página. O histórico não foi alterado.");
+        throw new Error(
+            "Não li a lista de enviados. Abra My Network → Enviados, espere carregar e tente de novo."
+        );
     }
 
     let pendingUrlArray: string[] = [];
@@ -349,12 +438,12 @@ export async function syncAcceptances(
     {
         pendingUrlArray.push(invitation.profileUrl);
     }
-    let next = applyAcceptanceSync(state, pendingUrlArray, today);
+    let next = applyAcceptanceSync(state, pendingUrlArray, today, response.emptyState);
     await writeState(next);
     let snapshot = getAcceptanceSnapshot(next);
     let noticeText = next.acceptancePaused
-        ? "Taxa de aceite abaixo de 25% depois de 30 envios. A fila parou. Ajuste a busca antes de subir o volume."
-        : `Aceites atualizados: ${snapshot.acceptedCount} de ${snapshot.sentCount} enviados.`;
+        ? "Aceite abaixo de 25%. Ajuste os filtros antes de subir o volume."
+        : `Atualizado: ${snapshot.acceptedCount} aceitos · ${snapshot.unresolvedCount} em aberto.`;
     return {
         state: next,
         noticeText: noticeText

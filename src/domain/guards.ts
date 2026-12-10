@@ -11,7 +11,6 @@ import type { QueueEntry } from "./types";
 
 export const CONNECT_COOLDOWN_MS = 15000;
 export const LIMIT_LOCK_DAY_COUNT = 7;
-export const DAILY_SEARCH_PAGE_CAP = 3;
 
 // -- TYPES
 
@@ -238,6 +237,28 @@ export function countQueuedOnDate(
 
 // ~~
 
+export function countQueuedByBucket(
+    state: AppState,
+    today: string
+): Record<QueueEntry["quotaBucket"], number>
+{
+    let countByBucket = {
+        recruiterBr: 0,
+        recruiterAbroad: 0,
+        techLeader: 0
+    };
+    for (let entry of Object.values(state.entryByUrlMap))
+    {
+        if (entry.status === "queued" && entry.queuedOn === today)
+        {
+            countByBucket[entry.quotaBucket] += 1;
+        }
+    }
+    return countByBucket;
+}
+
+// ~~
+
 export function clearSearchBudget(state: AppState): AppState
 {
     return {
@@ -358,10 +379,17 @@ export function markSkipped(
     detailText: string
 ): AppState
 {
-    return withEntryPatch(state, profileUrl, {
+    let next = withEntryPatch(state, profileUrl, {
         status: "skipped",
         detailText: detailText
     });
+    return {
+        ...next,
+        todayQueueUrlArray: next.todayQueueUrlArray.filter(function (queuedUrl)
+        {
+            return queuedUrl !== profileUrl;
+        })
+    };
 }
 
 // ~~
