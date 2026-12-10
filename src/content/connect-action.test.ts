@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { findInviteDialog } from "./connect-action";
+import { findPlainSendButton } from "./connect-action";
 import { findSendButton } from "./connect-action";
 import { isAddNoteLabel } from "./labels";
 import { isConnectLabel } from "./labels";
@@ -21,6 +22,8 @@ describe("connect labels", function ()
         expect(isPlainSendLabel("Enviar sem uma nota")).toBe(false);
         expect(isPlainSendLabel("Send now")).toBe(true);
         expect(isAddNoteLabel("Adicionar nota")).toBe(true);
+        expect(isAddNoteLabel("Adicionar uma nota")).toBe(true);
+        expect(isAddNoteLabel("Personalize invite")).toBe(true);
         expect(isPlainSendLabel("Enviar")).toBe(true);
         expect(isPlainSendLabel("Enviar agora")).toBe(true);
         expect(isPlainSendLabel("Enviar convite")).toBe(true);
@@ -44,6 +47,7 @@ describe("connect labels", function ()
         if (plain !== null)
         {
             expect(findSendButton(plain)?.getAttribute("aria-label")).toBe("Enviar convite");
+            expect(findPlainSendButton(plain)?.getAttribute("aria-label")).toBe("Enviar convite");
         }
 
         document.body.innerHTML = "<div id='now'><button class='artdeco-button--primary'>Enviar agora</button></div>";
@@ -58,6 +62,7 @@ describe("connect labels", function ()
         if (noteOnly !== null)
         {
             expect(findSendButton(noteOnly)).toBeNull();
+            expect(findPlainSendButton(noteOnly)).toBeNull();
         }
 
         document.body.innerHTML = "<div id='disabled-send'><button aria-disabled='true'>Enviar sem nota</button><button>Enviar</button></div>";
@@ -65,6 +70,25 @@ describe("connect labels", function ()
         if (disabledSend !== null)
         {
             expect(findSendButton(disabledSend)?.textContent).toBe("Enviar");
+        }
+
+        document.body.innerHTML = [
+            "<div id='note-send'>",
+            "<textarea name='message'></textarea>",
+            "<button aria-disabled='true' aria-label='Enviar convite'>Enviar</button>",
+            "</div>"
+        ].join("");
+        let noteSend = document.getElementById("note-send");
+        expect(noteSend).not.toBeNull();
+        if (noteSend !== null)
+        {
+            expect(findPlainSendButton(noteSend)).toBeNull();
+            let disabled = noteSend.querySelector("button");
+            if (disabled instanceof HTMLElement)
+            {
+                disabled.removeAttribute("aria-disabled");
+            }
+            expect(findPlainSendButton(noteSend)?.getAttribute("aria-label")).toBe("Enviar convite");
         }
 
         document.body.innerHTML = [

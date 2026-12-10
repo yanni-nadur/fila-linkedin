@@ -131,7 +131,7 @@ export function findSendButton(root: ParentNode): HTMLElement | null
 
 // ~~
 
-function findPlainSendButton(root: ParentNode): HTMLElement | null
+export function findPlainSendButton(root: ParentNode): HTMLElement | null
 {
     let controlArray = root.querySelectorAll("button, a, [role='button']");
     let plainSend: HTMLElement | null = null;
@@ -163,7 +163,34 @@ function findPlainSendButton(root: ParentNode): HTMLElement | null
     {
         return primarySend;
     }
-    return plainSend;
+    if (plainSend !== null)
+    {
+        return plainSend;
+    }
+
+    for (let control of controlArray)
+    {
+        if (!(control instanceof HTMLElement) || isControlDisabled(control))
+        {
+            continue;
+        }
+        let ariaLabel = (control.getAttribute("aria-label") ?? "").toLowerCase();
+        if (
+            ariaLabel.indexOf("enviar convite") === -1
+            && ariaLabel.indexOf("send invitation") === -1
+            && ariaLabel.indexOf("send now") === -1
+            && ariaLabel.indexOf("enviar agora") === -1
+        )
+        {
+            continue;
+        }
+        if (isAddNoteLabel(ariaLabel) || isSendWithoutNoteLabel(ariaLabel) || isDismissLabel(ariaLabel))
+        {
+            continue;
+        }
+        return control;
+    }
+    return null;
 }
 
 // ~~
@@ -316,19 +343,45 @@ function writeFieldValue(
     value: string
 ): void
 {
-    let prototype = field instanceof HTMLTextAreaElement
-        ? window.HTMLTextAreaElement.prototype
-        : window.HTMLInputElement.prototype;
-    let descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
-    if (descriptor !== undefined && descriptor.set !== undefined)
+    field.focus();
+    field.select();
+    let inserted = false;
+    try
     {
-        descriptor.set.call(field, value);
+        inserted = document.execCommand("insertText", false, value);
     }
-    else
+    catch
     {
-        field.value = value;
+        inserted = false;
     }
-    field.dispatchEvent(new Event("input", { bubbles: true }));
+    if (!inserted || field.value !== value)
+    {
+        let prototype = field instanceof HTMLTextAreaElement
+            ? window.HTMLTextAreaElement.prototype
+            : window.HTMLInputElement.prototype;
+        let descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
+        if (descriptor !== undefined && descriptor.set !== undefined)
+        {
+            descriptor.set.call(field, value);
+        }
+        else
+        {
+            field.value = value;
+        }
+        try
+        {
+            field.dispatchEvent(new InputEvent("input", {
+                bubbles: true,
+                cancelable: true,
+                data: value,
+                inputType: "insertText"
+            }));
+        }
+        catch
+        {
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+    }
     field.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
@@ -496,16 +549,208 @@ async function sendInviteWithoutNote(dialog: HTMLElement): Promise<"sent" | "mis
 
 // ~~
 
-async function waitForNoteField(dialog: HTMLElement): Promise<HTMLTextAreaElement | null>
+function isInMessagingDock(element: HTMLElement): boolean
+{
+    return element.closest(
+        ".msg-overlay-list-bubble, .msg-overlay-conversation-bubble, .msg-convo-wrapper, .msg-overlay-list-bubble__convo-card"
+    ) !== null;
+}
+
+// ~~
+
+function isInviteNoteField(element: HTMLElement): boolean
+{
+    if (isInMessagingDock(element) || isHidden(element))
+    {
+        return false;
+    }
+    if (element instanceof HTMLTextAreaElement)
+    {
+        return true;
+    }
+    if (element instanceof HTMLInputElement)
+    {
+        let inputType = element.type.toLowerCase();
+        return inputType === "text" || inputType === "";
+    }
+    if (element.getAttribute("contenteditable") === "true")
+    {
+        return true;
+    }
+    return element.getAttribute("role") === "textbox";
+}
+
+// ~~
+
+function noteFieldRank(element: HTMLElement): number
+{
+    let name = (element.getAttribute("name") ?? "").toLowerCase();
+    let id = element.id.toLowerCase();
+    let label = (
+        (element.getAttribute("aria-label") ?? "")
+        + " "
+        + (element.getAttribute("placeholder") ?? "")
+    ).toLowerCase();
+    if (name === "message" || id.indexOf("custom-message") !== -1)
+    {
+        return 0;
+    }
+    if (/nota|note|mensagem personalizada|custom message/.test(label))
+    {
+        return 1;
+    }
+    if (element.closest(".send-invite, [class*='send-invite'], [class*='custom-message']") !== null)
+    {
+        return 2;
+    }
+    if (element.closest(".artdeco-modal, [role='dialog'], dialog, [data-test-modal]") !== null)
+    {
+        return 3;
+    }
+    return 9;
+}
+
+// ~~
+
+export function findNoteField(root: ParentNode = document): HTMLElement | null
+{
+    let selector = [
+        "textarea",
+        "[contenteditable='true']",
+        "[role='textbox']",
+        "input[type='text']"
+    ].join(", ");
+    let best: HTMLElement | null = null;
+    let bestRank = 9;
+    let nodeList = root.querySelectorAll(selector);
+    for (let node of nodeList)
+    {
+        if (!(node instanceof HTMLElement) || !isInviteNoteField(node))
+        {
+            continue;
+        }
+        let rank = noteFieldRank(node);
+        if (rank < bestRank)
+        {
+            best = node;
+            bestRank = rank;
+        }
+    }
+    if (best !== null)
+    {
+        return best;
+    }
+    if (root !== document)
+    {
+        return findNoteField(document);
+    }
+    return null;
+}
+
+// ~~
+
+function readNoteValue(field: HTMLElement): string
+{
+    if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)
+    {
+        return field.value;
+    }
+    return (field.innerText || field.textContent || "").replace(/\u00a0/g, " ").trim();
+}
+
+// ~~
+
+function writeNoteValue(
+    field: HTMLElement,
+    value: string
+): void
+{
+    if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)
+    {
+        writeFieldValue(field, value);
+        return;
+    }
+
+    field.focus();
+    let view = field.ownerDocument;
+    let selection = view.getSelection();
+    let range = view.createRange();
+    range.selectNodeContents(field);
+    if (selection !== null)
+    {
+        selection.removeAllRanges();
+        selection.addRange(range);
+    }
+    let inserted = false;
+    try
+    {
+        inserted = view.execCommand("insertText", false, value);
+    }
+    catch
+    {
+        inserted = false;
+    }
+    if (!inserted || readNoteValue(field) !== value)
+    {
+        field.textContent = value;
+        field.dispatchEvent(new InputEvent("input", {
+            bubbles: true,
+            cancelable: true,
+            data: value,
+            inputType: "insertText"
+        }));
+    }
+}
+
+// ~~
+
+function noteDialogAround(field: HTMLElement): HTMLElement | null
+{
+    let closest = field.closest("[role='dialog'], dialog, .artdeco-modal, .send-invite, [data-test-modal]");
+    if (closest instanceof HTMLElement)
+    {
+        return closest;
+    }
+    return findInviteDialog();
+}
+
+// ~~
+
+async function waitForNoteField(): Promise<HTMLElement | null>
+{
+    let startedAt = Date.now();
+    while (Date.now() - startedAt < DIALOG_WAIT_MS)
+    {
+        let field = findNoteField(document);
+        if (field !== null)
+        {
+            return field;
+        }
+        await delay(120);
+    }
+    return null;
+}
+
+// ~~
+
+async function waitForNoteSendButton(dialog: HTMLElement): Promise<HTMLElement | null>
 {
     let startedAt = Date.now();
     while (Date.now() - startedAt < DIALOG_WAIT_MS)
     {
         let current = findInviteDialog() ?? dialog;
-        let field = current.querySelector("textarea");
-        if (field instanceof HTMLTextAreaElement)
+        let sendButton = findPlainSendButton(current);
+        if (sendButton === null)
         {
-            return field;
+            sendButton = findSendButton(current);
+            if (sendButton !== null && isSendWithoutNoteLabel(getControlLabel(sendButton)))
+            {
+                sendButton = null;
+            }
+        }
+        if (sendButton !== null && !isControlDisabled(sendButton))
+        {
+            return sendButton;
         }
         await delay(120);
     }
@@ -517,7 +762,7 @@ async function waitForNoteField(dialog: HTMLElement): Promise<HTMLTextAreaElemen
 async function sendInviteWithNote(
     dialog: HTMLElement,
     noteText: string
-): Promise<"sent" | "missing" | "limit" | "email" | "noteLimit">
+): Promise<"sent" | "missingField" | "missingSend" | "limit" | "email" | "noteLimit">
 {
     let blocked = readInviteBlock(dialog);
     if (blocked !== null)
@@ -534,10 +779,10 @@ async function sendInviteWithNote(
     if (addNote !== null)
     {
         pressControl(addNote);
-        await delay(250);
+        await delay(350);
     }
 
-    let field = await waitForNoteField(dialog);
+    let field = await waitForNoteField();
     if (field === null)
     {
         let current = findInviteDialog() ?? dialog;
@@ -546,23 +791,29 @@ async function sendInviteWithNote(
             closeDialog(current);
             return "noteLimit";
         }
-        return "missing";
+        return "missingField";
     }
 
-    let noted = findInviteDialog() ?? dialog;
+    let noted = noteDialogAround(field) ?? findInviteDialog() ?? dialog;
     if (readNoteAllowance(noted.innerText) === "closed")
     {
         closeDialog(noted);
         return "noteLimit";
     }
-    writeFieldValue(field, noteText);
-    await delay(150);
+    writeNoteValue(field, noteText);
+    await delay(250);
 
-    let current = findInviteDialog() ?? dialog;
-    let sendButton = findPlainSendButton(current);
+    let liveField = findNoteField(document) ?? field;
+    if (readNoteValue(liveField).trim() !== noteText.trim())
+    {
+        writeNoteValue(liveField, noteText);
+        await delay(200);
+    }
+
+    let sendButton = await waitForNoteSendButton(noted);
     if (sendButton === null)
     {
-        return "missing";
+        return "missingSend";
     }
     pressControl(sendButton);
     return "sent";
@@ -638,14 +889,21 @@ export async function connectFromCard(
             permanent: true
         };
     }
-    if (sendOutcome === "missing")
+    if (sendOutcome === "missing" || sendOutcome === "missingField" || sendOutcome === "missingSend")
     {
         closeDialog(dialog);
+        let reason = "Não achei o botão de enviar sem nota.";
+        if (sendOutcome === "missingField")
+        {
+            reason = "Não achei o campo da nota no LinkedIn.";
+        }
+        else if (sendOutcome === "missingSend")
+        {
+            reason = "Não achei o botão de enviar a nota.";
+        }
         return {
             outcome: "skipped",
-            reason: trimmedNote.length === 0
-                ? "Não achei o botão de enviar sem nota."
-                : "Não achei o botão de enviar a nota.",
+            reason: reason,
             permanent: false
         };
     }

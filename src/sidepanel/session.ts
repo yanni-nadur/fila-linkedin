@@ -115,10 +115,23 @@ export async function loadPanelState(now: Date): Promise<AppState>
 
 // ~~
 
+function throwIfAborted(signal: AbortSignal | undefined): void
+{
+    if (signal !== undefined && signal.aborted)
+    {
+        let abortError = new Error("Busca interrompida.");
+        abortError.name = "AbortError";
+        throw abortError;
+    }
+}
+
+// ~~
+
 export async function buildTodayQueue(
     now: Date,
     onActivity: (activityText: string) => void,
-    filterArray: FilterOption[]
+    filterArray: FilterOption[],
+    signal?: AbortSignal
 ): Promise<SessionNotice>
 {
     let today = getTodayIsoDate(now);
@@ -201,6 +214,39 @@ export async function buildTodayQueue(
         throw new Error(errorText);
     }
 
+    async function finishInterruptedSearch(): Promise<SessionNotice>
+    {
+        let queuedCount = countQueuedOnDate(working, today);
+        let addedCount = replacedQueue
+            ? queuedCount
+            : queuedCount - queuedAtStart;
+        if (addedCount <= 0 && replacedQueue)
+        {
+            working = mesaSnapshot;
+            await writeState(working);
+            return {
+                state: working,
+                noticeText: "Busca interrompida. A mesa anterior foi mantida."
+            };
+        }
+        if (addedCount > 0)
+        {
+            working = withSuggestionFilterKey(working, filterKey);
+        }
+        await writeState(working);
+        if (queuedCount === 0)
+        {
+            return {
+                state: working,
+                noticeText: "Busca interrompida. Ninguém entrou na mesa."
+            };
+        }
+        return {
+            state: working,
+            noticeText: `Busca interrompida. ${queuedCount} na mesa.`
+        };
+    }
+
     async function readSearchPage(
         pageNumber: number,
         anyBucket: boolean
@@ -210,6 +256,7 @@ export async function buildTodayQueue(
         let addedCount = 0;
         for (let index = 0; index < planArray.length; index += 1)
         {
+            throwIfAborted(signal);
             let openCount = getOpenSuggestionCount(
                 countQueuedOnDate(working, today),
                 countSentOnDate(working, today),
@@ -224,6 +271,7 @@ export async function buildTodayQueue(
             let searchUrl = withSearchPage(search.url, pageNumber);
             onActivity(`Página ${pageNumber}: ${search.label}`);
             await navigateTab(tabId, searchUrl);
+            throwIfAborted(signal);
             let response = await sendTabMessage<ParseSearchResponse | ExtensionFailure>(
                 tabId,
                 { type: "PARSE_SEARCH" },
@@ -292,31 +340,43 @@ export async function buildTodayQueue(
         };
     }
 
-    for (let pageNumber = 1; pageNumber <= MAX_RESULT_PAGE; pageNumber += 1)
+    try
     {
-        let openCount = getOpenSuggestionCount(
-            countQueuedOnDate(working, today),
-            countSentOnDate(working, today),
-            quota.dailyTotal
-        );
-        if (openCount === 0)
+        for (let pageNumber = 1; pageNumber <= MAX_RESULT_PAGE; pageNumber += 1)
         {
-            break;
-        }
+            throwIfAborted(signal);
+            let openCount = getOpenSuggestionCount(
+                countQueuedOnDate(working, today),
+                countSentOnDate(working, today),
+                quota.dailyTotal
+            );
+            if (openCount === 0)
+            {
+                break;
+            }
 
-        let bucketPass = await readSearchPage(pageNumber, false);
-        openCount = getOpenSuggestionCount(
-            countQueuedOnDate(working, today),
-            countSentOnDate(working, today),
-            quota.dailyTotal
-        );
-        let anyPass = openCount === 0
-            ? { sawCard: false, addedCount: 0 }
-            : await readSearchPage(pageNumber, true);
-        if (!bucketPass.sawCard && !anyPass.sawCard)
-        {
-            break;
+            let bucketPass = await readSearchPage(pageNumber, false);
+            openCount = getOpenSuggestionCount(
+                countQueuedOnDate(working, today),
+                countSentOnDate(working, today),
+                quota.dailyTotal
+            );
+            let anyPass = openCount === 0
+                ? { sawCard: false, addedCount: 0 }
+                : await readSearchPage(pageNumber, true);
+            if (!bucketPass.sawCard && !anyPass.sawCard)
+            {
+                break;
+            }
         }
+    }
+    catch (error: unknown)
+    {
+        if (error instanceof Error && error.name === "AbortError")
+        {
+            return await finishInterruptedSearch();
+        }
+        throw error;
     }
 
     let queuedCount = countQueuedOnDate(working, today);

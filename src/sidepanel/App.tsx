@@ -1,6 +1,7 @@
 // -- IMPORTS
 
 import { useEffect } from "react";
+import { useRef } from "react";
 import { useState } from "react";
 import { getAcceptanceSnapshot } from "../domain/acceptance";
 import { getTodayIsoDate } from "../domain/dates";
@@ -12,6 +13,7 @@ import { getCooldownRemainingMs } from "../domain/guards";
 import { isLimitLockActive } from "../domain/guards";
 import { addFilter } from "../domain/filters";
 import { applyNoteTemplate } from "../domain/filters";
+import { canAddFilter } from "../domain/filters";
 import { getDefaultFilterSettings } from "../domain/filters";
 import { havePositionsChanged } from "../domain/filters";
 import { NOTE_TEMPLATE_LIMIT } from "../domain/filters";
@@ -184,14 +186,28 @@ function getNoteQuotaLabel(
 {
     if (premium === true)
     {
-        return "LinkedIn Premium: notas ilimitadas.";
+        return "LinkedIn Premium: notas ilimitadas neste mês.";
     }
-    let usedLabel = `Notas com mensagem neste mês: ${usedCount}/${FREE_NOTE_MONTHLY_LIMIT}.`;
     if (premium === null)
     {
-        return `${usedLabel} Conferindo se a conta é Premium.`;
+        return `Envios com nota neste mês: ${usedCount}/${FREE_NOTE_MONTHLY_LIMIT}. Conferindo Premium…`;
     }
-    return `${usedLabel} No Free são ${FREE_NOTE_MONTHLY_LIMIT}; no Premium, ilimitadas.`;
+    return `Envios com nota neste mês: ${usedCount}/${FREE_NOTE_MONTHLY_LIMIT}.`;
+}
+
+// ~~
+
+function getNoteQuotaDetail(premium: boolean | null): string
+{
+    if (premium === true)
+    {
+        return "Sua conta Premium não tem teto mensal de notas.";
+    }
+    if (premium === null)
+    {
+        return "No Free são 3 por mês; no Premium, ilimitadas.";
+    }
+    return `No Free são ${FREE_NOTE_MONTHLY_LIMIT} por mês; no Premium, ilimitadas.`;
 }
 
 // ~~
@@ -501,6 +517,8 @@ export function App()
     const [noticeText, setNoticeText] = useState("");
     const [errorText, setErrorText] = useState("");
     const [busy, setBusy] = useState(false);
+    const [searching, setSearching] = useState(false);
+    const searchAbortRef = useRef<AbortController | null>(null);
     const [nowMs, setNowMs] = useState(function ()
     {
         return Date.now();
@@ -758,14 +776,42 @@ export function App()
             return;
         }
         let selectedFilterArray = filterArray;
+        let controller = new AbortController();
+        searchAbortRef.current = controller;
         void runAction(async function ()
         {
-            let result = await buildTodayQueue(new Date(), setActivityText, selectedFilterArray);
-            setState(result.state);
-            setActivityText("");
-            setNoticeText(result.noticeText);
-            setPanelTab("sugestoes");
+            setSearching(true);
+            try
+            {
+                let result = await buildTodayQueue(
+                    new Date(),
+                    setActivityText,
+                    selectedFilterArray,
+                    controller.signal
+                );
+                setState(result.state);
+                setActivityText("");
+                setNoticeText(result.noticeText);
+                setPanelTab("sugestoes");
+            }
+            finally
+            {
+                setSearching(false);
+                if (searchAbortRef.current === controller)
+                {
+                    searchAbortRef.current = null;
+                }
+            }
         });
+    }
+
+    function onStopSearch()
+    {
+        let controller = searchAbortRef.current;
+        if (controller !== null)
+        {
+            controller.abort();
+        }
     }
 
     function refreshPremium()
@@ -1000,14 +1046,26 @@ export function App()
                 ? (
                     <div id="panel-sugestoes" role="tabpanel" aria-labelledby="tab-sugestoes">
                         <div className="suggestion-bar">
-                            <button
-                                className={busy ? "primary is-busy" : "primary"}
-                                type="button"
-                                onClick={onBuild}
-                                disabled={busy || state === null || filterArray === null || !canFetchMore}
-                            >
-                                {getFetchLabel(queueArray.length, busy)}
-                            </button>
+                            {searching
+                                ? (
+                                    <button
+                                        className="secondary stop-search"
+                                        type="button"
+                                        onClick={onStopSearch}
+                                    >
+                                        Interromper busca
+                                    </button>
+                                )
+                                : (
+                                    <button
+                                        className={busy ? "primary is-busy" : "primary"}
+                                        type="button"
+                                        onClick={onBuild}
+                                        disabled={busy || state === null || filterArray === null || !canFetchMore}
+                                    >
+                                        {getFetchLabel(queueArray.length, busy)}
+                                    </button>
+                                )}
                             {mesaFull
                                 ? (
                                     <p className="hint">
@@ -1090,42 +1148,95 @@ export function App()
             {panelTab === "posicoes"
                 ? (
                     <div id="panel-posicoes" role="tabpanel" aria-labelledby="tab-posicoes">
-                        <label className="field-label" htmlFor="note-template">Nota</label>
-                        <textarea
-                            id="note-template"
-                            className="note-template"
-                            value={noteTemplateText ?? ""}
-                            maxLength={NOTE_TEMPLATE_LIMIT}
-                            rows={3}
-                            disabled={busy || noteTemplateText === null}
-                            placeholder="Oi {nome}, vi seu trabalho e queria conectar."
-                            onChange={function (event)
-                            {
-                                onNoteChange(event.currentTarget.value);
-                            }}
-                        />
-                        <p className="footnote note-count">
-                            {(noteTemplateText ?? "").length}/{NOTE_TEMPLATE_LIMIT}. {"{nome}"} vira o primeiro nome. No envio, a nota abre preenchida e você pode editar. Ela precisa ter mais de 100 caracteres.
-                        </p>
-                        <p className="footnote">
-                            {noteQuotaLabel}
-                        </p>
-                        <p className="hint positions-lead">
-                            Cota de hoje: {quota.dailyTotal}. A mesa de {SUGGESTION_WINDOW} sai só dos filtros ativos.
-                        </p>
-                        {filterArray !== null
-                            ? (
-                                <FilterForm
-                                    filterArray={filterArray}
-                                    todayKeywordByBucket={todayKeywordByBucket}
-                                    disabled={busy}
-                                    onChange={onFilterChange}
-                                    onAdd={onFilterAdd}
-                                    onRemove={onFilterRemove}
-                                    onSave={onFilterSave}
-                                />
-                            )
-                            : <p className="empty">Carregando filtros…</p>}
+                        <section className="note-settings" aria-label="Modelo de nota">
+                            <h2 className="section-title">Modelo de nota</h2>
+                            <p className="hint">
+                                {"{nome}"} vira o primeiro nome. No envio, a nota abre preenchida e você pode editar. Precisa ter mais de 100 caracteres.
+                            </p>
+                            <label className="field-label" htmlFor="note-template">Texto base</label>
+                            <textarea
+                                id="note-template"
+                                className="note-template"
+                                value={noteTemplateText ?? ""}
+                                maxLength={NOTE_TEMPLATE_LIMIT}
+                                rows={4}
+                                disabled={busy || noteTemplateText === null}
+                                placeholder="Oi {nome}, vi seu trabalho e queria conectar."
+                                onChange={function (event)
+                                {
+                                    onNoteChange(event.currentTarget.value);
+                                }}
+                            />
+                            <p className="footnote note-count">
+                                {(noteTemplateText ?? "").length}/{NOTE_TEMPLATE_LIMIT}
+                            </p>
+                            <div
+                                className={accountPremium === true ? "note-month is-premium" : "note-month"}
+                                role="status"
+                                aria-label="Envios com nota neste mês"
+                            >
+                                <div className="note-month-copy">
+                                    <p className="note-month-kicker">Envios com nota neste mês</p>
+                                    <p className="note-month-figure">
+                                        {accountPremium === true
+                                            ? "Ilimitado"
+                                            : (
+                                                <>
+                                                    {noteUsedCount}
+                                                    <span>/{FREE_NOTE_MONTHLY_LIMIT}</span>
+                                                </>
+                                            )}
+                                    </p>
+                                </div>
+                                {accountPremium === true
+                                    ? null
+                                    : (
+                                        <div className="meter note-month-meter" aria-hidden="true">
+                                            <span
+                                                style={{
+                                                    width: `${Math.min(100, (noteUsedCount / FREE_NOTE_MONTHLY_LIMIT) * 100)}%`
+                                                }}
+                                            />
+                                        </div>
+                                    )}
+                                <p className="note-month-detail">{getNoteQuotaDetail(accountPremium)}</p>
+                            </div>
+                        </section>
+                        <section className="filter-settings" aria-label="Filtros de busca">
+                            <h2 className="section-title">Filtros de busca</h2>
+                            <p className="hint positions-lead">
+                                Cota de convites hoje: {quota.dailyTotal}. A mesa de {SUGGESTION_WINDOW} sai só dos filtros ativos.
+                            </p>
+                            <div className="filter-sticky-bar">
+                                <button
+                                    type="button"
+                                    className="primary"
+                                    disabled={busy || filterArray === null}
+                                    onClick={onFilterSave}
+                                >
+                                    Salvar filtros
+                                </button>
+                                <button
+                                    type="button"
+                                    className="secondary"
+                                    disabled={busy || filterArray === null || !canAddFilter(filterArray ?? [])}
+                                    onClick={onFilterAdd}
+                                >
+                                    Adicionar filtro
+                                </button>
+                            </div>
+                            {filterArray !== null
+                                ? (
+                                    <FilterForm
+                                        filterArray={filterArray}
+                                        todayKeywordByBucket={todayKeywordByBucket}
+                                        disabled={busy}
+                                        onChange={onFilterChange}
+                                        onRemove={onFilterRemove}
+                                    />
+                                )
+                                : <p className="empty">Carregando filtros…</p>}
+                        </section>
                     </div>
                 )
                 : null}

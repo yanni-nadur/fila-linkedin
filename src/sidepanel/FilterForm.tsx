@@ -6,7 +6,6 @@ import type { FilterPlaceCode } from "../domain/filters";
 import type { SearchModeCode } from "../domain/filters";
 import { MAX_FILTER_COUNT } from "../domain/filters";
 import { PLACE_DEFINITION_ARRAY } from "../domain/filters";
-import { canAddFilter } from "../domain/filters";
 import { SUGGESTION_WINDOW } from "../domain/queue";
 import type { QuotaBucket } from "../domain/types";
 
@@ -17,9 +16,7 @@ type FilterFormProps = {
     todayKeywordByBucket: Record<QuotaBucket, string | null>;
     disabled: boolean;
     onChange: (filterArray: FilterOption[]) => void;
-    onAdd: () => void;
     onRemove: (index: number) => void;
-    onSave: () => void;
 };
 
 type FilterPatch = Pick<FilterOption, "label" | "keywordText" | "placeCode" | "degreeCode" | "searchMode" | "enabled">;
@@ -154,9 +151,9 @@ export function FilterForm(props: FilterFormProps)
     }
 
     return (
-        <section className="filters" aria-label="Filtros">
+        <section className="filters" aria-label="Lista de filtros">
             <p className="hint">
-                Comece com 1 filtro e adicione até {MAX_FILTER_COUNT}. A mesa de {SUGGESTION_WINDOW} divide igualmente entre os ativos.
+                Comece com 1 e adicione até {MAX_FILTER_COUNT}. A mesa de {SUGGESTION_WINDOW} divide igualmente entre os ativos.
             </p>
             <p className="field-help degree-glossary">
                 1º grau já é sua conexão e não entra na busca. 2º grau tem pelo menos uma conexão em comum. 3º grau não tem conexão em comum.
@@ -366,24 +363,6 @@ export function FilterForm(props: FilterFormProps)
                         </article>
                     );
                 })}
-            </div>
-            <div className="filter-actions">
-                <button
-                    type="button"
-                    className="secondary"
-                    disabled={props.disabled || !canAddFilter(filterArray)}
-                    onClick={props.onAdd}
-                >
-                    Adicionar filtro
-                </button>
-                <button
-                    type="button"
-                    className="primary"
-                    disabled={props.disabled}
-                    onClick={props.onSave}
-                >
-                    Salvar filtros
-                </button>
             </div>
             <p className="footnote">
                 Salvo na hora. Com {enabledCount || 1} filtro{enabledCount === 1 ? "" : "s"} ativo{enabledCount === 1 ? "" : "s"}, cada um leva {enabledCount > 0 ? shareForIndex(enabledCount, 0) : 0} lugar{shareForIndex(enabledCount || 1, 0) === 1 ? "" : "es"} na mesa de {SUGGESTION_WINDOW}.

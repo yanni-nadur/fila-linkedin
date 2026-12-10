@@ -44,14 +44,11 @@ export type PlaceDefinition = {
 const LABEL_LIMIT = 48;
 const KEYWORD_LIMIT = 1500;
 export const NOTE_TEMPLATE_LIMIT = 200;
-export const MAX_FILTER_COUNT = 6;
+export const MAX_FILTER_COUNT = 3;
 export const FILTER_ID_ARRAY = [
     "filter1",
     "filter2",
-    "filter3",
-    "filter4",
-    "filter5",
-    "filter6"
+    "filter3"
 ] as const;
 
 const LEGACY_BUCKET_TO_FILTER_ID: Record<string, string> = {

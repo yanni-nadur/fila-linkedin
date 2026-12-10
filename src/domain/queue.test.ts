@@ -97,14 +97,13 @@ describe("queue", function ()
         });
     });
 
-    it("gives leftover seats to the first enabled filters", function ()
+    it("splits the window evenly across three filters", function ()
     {
-        let filterArray = addFilter(addFilter(addFilter(getDefaultFilterSettings())));
+        let filterArray = addFilter(addFilter(getDefaultFilterSettings()));
         expect(getWindowTargetByBucket(filterArray)).toEqual({
             filter1: 2,
             filter2: 2,
-            filter3: 1,
-            filter4: 1
+            filter3: 2
         });
         filterArray[0] = {
             ...filterArray[0],
@@ -112,9 +111,8 @@ describe("queue", function ()
         };
         expect(getWindowTargetByBucket(filterArray)).toEqual({
             filter1: 0,
-            filter2: 2,
-            filter3: 2,
-            filter4: 2
+            filter2: 3,
+            filter3: 3
         });
     });
 

@@ -57,7 +57,11 @@ export function isPlainSendLabel(label: string): boolean
     {
         return false;
     }
-    if (/adicionar nota|add a note|adicionar uma nota|add note|mensagem|message|e-mail|email|cancelar|cancel|fechar|dismiss|close|pendente|pending/.test(text))
+    if (/adicionar nota|add a note|adicionar uma nota|add note|e-mail|email|cancelar|cancel|fechar|dismiss|close|pendente|pending/.test(text))
+    {
+        return false;
+    }
+    if (/^(mensagem|message)$|enviar mensagem|send a message|send message/i.test(text))
     {
         return false;
     }
@@ -72,7 +76,7 @@ export function isPlainSendLabel(label: string): boolean
 
 export function isAddNoteLabel(label: string): boolean
 {
-    return /adicionar nota|add a note|adicionar uma nota|add note/i.test(label);
+    return /adicionar nota|add a note|adicionar uma nota|add note|personalize invite|personalizar convite/i.test(label);
 }
 
 // ~~
