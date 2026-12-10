@@ -45,7 +45,7 @@ export function isMoreActionsLabel(label: string): boolean
 
 export function isSendWithoutNoteLabel(label: string): boolean
 {
-    return /sem nota|without a note|without note/i.test(label);
+    return /sem uma nota|sem nota|without a note|without note/i.test(label);
 }
 
 // ~~

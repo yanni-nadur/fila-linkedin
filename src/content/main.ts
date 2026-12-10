@@ -48,7 +48,7 @@ async function handleMessage(message: ExtensionRequest)
             invitationArray: snapshot.invitationArray
         };
     }
-    return connectFromCard(message.profileUrl);
+    return connectFromCard(message.profileUrl, message.noteText ?? "");
 }
 
 // -- STATEMENTS

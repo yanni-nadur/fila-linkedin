@@ -1,6 +1,7 @@
 // -- IMPORTS
 
 import { describe, expect, it } from "vitest";
+import { findInviteDialog } from "./connect-action";
 import { findSendButton } from "./connect-action";
 import { isAddNoteLabel } from "./labels";
 import { isConnectLabel } from "./labels";
@@ -15,7 +16,10 @@ describe("connect labels", function ()
     it("sends without a note and ignores the note button", function ()
     {
         expect(isSendWithoutNoteLabel("Enviar sem nota")).toBe(true);
+        expect(isSendWithoutNoteLabel("Enviar sem uma nota")).toBe(true);
         expect(isSendWithoutNoteLabel("Send without a note")).toBe(true);
+        expect(isPlainSendLabel("Enviar sem uma nota")).toBe(false);
+        expect(isPlainSendLabel("Send now")).toBe(true);
         expect(isAddNoteLabel("Adicionar nota")).toBe(true);
         expect(isPlainSendLabel("Enviar")).toBe(true);
         expect(isPlainSendLabel("Enviar agora")).toBe(true);
@@ -54,6 +58,24 @@ describe("connect labels", function ()
         if (noteOnly !== null)
         {
             expect(findSendButton(noteOnly)).toBeNull();
+        }
+
+        document.body.innerHTML = "<div id='disabled-send'><button aria-disabled='true'>Enviar sem nota</button><button>Enviar</button></div>";
+        let disabledSend = document.getElementById("disabled-send");
+        if (disabledSend !== null)
+        {
+            expect(findSendButton(disabledSend)?.textContent).toBe("Enviar");
+        }
+
+        document.body.innerHTML = [
+            "<div class='msg-overlay' role='dialog'><button>Enviar</button></div>",
+            "<div class='send-invite' role='dialog' id='invite'><button>Adicionar nota</button><button>Enviar sem uma nota</button></div>"
+        ].join("");
+        let invite = findInviteDialog();
+        expect(invite?.id).toBe("invite");
+        if (invite !== null)
+        {
+            expect(findSendButton(invite)?.textContent).toBe("Enviar sem uma nota");
         }
     });
 });

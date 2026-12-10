@@ -13,6 +13,7 @@ export type ParseSearchRequest = {
 export type ConnectRequest = {
     type: "CONNECT";
     profileUrl: string;
+    noteText?: string;
 };
 
 export type ParseInvitationsRequest = {

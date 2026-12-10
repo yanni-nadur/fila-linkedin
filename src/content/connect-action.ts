@@ -30,6 +30,21 @@ const CLOSE_WAIT_MS = 5000;
 
 // -- FUNCTIONS
 
+function isControlDisabled(control: HTMLElement): boolean
+{
+    if (control.getAttribute("aria-disabled") === "true")
+    {
+        return true;
+    }
+    if (control instanceof HTMLButtonElement && control.disabled)
+    {
+        return true;
+    }
+    return false;
+}
+
+// ~~
+
 function findLabeledControl(
     root: ParentNode,
     matchLabel: (label: string) => boolean
@@ -39,6 +54,10 @@ function findLabeledControl(
     for (let control of controlArray)
     {
         if (!(control instanceof HTMLElement))
+        {
+            continue;
+        }
+        if (isControlDisabled(control))
         {
             continue;
         }
@@ -63,7 +82,7 @@ export function findSendButton(root: ParentNode): HTMLElement | null
         {
             continue;
         }
-        if (control instanceof HTMLButtonElement && control.disabled)
+        if (isControlDisabled(control))
         {
             continue;
         }
@@ -111,6 +130,55 @@ export function findSendButton(root: ParentNode): HTMLElement | null
 
 // ~~
 
+function findPlainSendButton(root: ParentNode): HTMLElement | null
+{
+    let controlArray = root.querySelectorAll("button, a, [role='button']");
+    let plainSend: HTMLElement | null = null;
+    let primarySend: HTMLElement | null = null;
+    for (let control of controlArray)
+    {
+        if (!(control instanceof HTMLElement))
+        {
+            continue;
+        }
+        if (isControlDisabled(control))
+        {
+            continue;
+        }
+        if (!isPlainSendLabel(getControlLabel(control)))
+        {
+            continue;
+        }
+        if (plainSend === null)
+        {
+            plainSend = control;
+        }
+        if (control.className.indexOf("artdeco-button--primary") !== -1)
+        {
+            primarySend = control;
+        }
+    }
+    if (primarySend !== null)
+    {
+        return primarySend;
+    }
+    return plainSend;
+}
+
+// ~~
+
+function pressControl(control: HTMLElement): void
+{
+    let view = control.ownerDocument.defaultView ?? window;
+    control.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, view: view }));
+    control.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, view: view }));
+    control.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, view: view }));
+    control.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: view }));
+    control.click();
+}
+
+// ~~
+
 function cardShowsPending(card: HTMLElement): boolean
 {
     return findLabeledControl(card, isPendingLabel) !== null;
@@ -118,21 +186,92 @@ function cardShowsPending(card: HTMLElement): boolean
 
 // ~~
 
-function findOpenDialog(): HTMLElement | null
+function isMessageSurface(element: HTMLElement): boolean
+{
+    let overlay = element.closest(
+        ".msg-overlay, .msg-overlay-list-bubble, .msg-overlay-conversation-bubble, .msg-convo-wrapper, .msg-form"
+    );
+    if (overlay !== null)
+    {
+        return true;
+    }
+    let className = element.className;
+    if (typeof className !== "string")
+    {
+        return false;
+    }
+    return className.indexOf("msg-overlay") !== -1
+        || className.indexOf("msg-form") !== -1
+        || className.indexOf("msg-convo") !== -1;
+}
+
+// ~~
+
+function isHidden(element: HTMLElement): boolean
+{
+    let style = window.getComputedStyle(element);
+    return style.display === "none" || style.visibility === "hidden";
+}
+
+// ~~
+
+function collectDialogArray(): HTMLElement[]
 {
     let dialogArray = document.querySelectorAll(DIALOG_SELECTOR);
+    let visibleArray: HTMLElement[] = [];
     for (let dialog of dialogArray)
     {
         if (!(dialog instanceof HTMLElement))
         {
             continue;
         }
-        let style = window.getComputedStyle(dialog);
-        if (style.display === "none" || style.visibility === "hidden")
+        if (isMessageSurface(dialog))
         {
             continue;
         }
-        return dialog;
+        if (isHidden(dialog))
+        {
+            continue;
+        }
+        visibleArray.push(dialog);
+    }
+    return visibleArray;
+}
+
+// ~~
+
+function looksLikeInviteDialog(dialog: HTMLElement): boolean
+{
+    if (dialog.classList.contains("send-invite"))
+    {
+        return true;
+    }
+    if (dialog.querySelector(".send-invite") !== null)
+    {
+        return true;
+    }
+    if (findLabeledControl(dialog, isSendWithoutNoteLabel) !== null)
+    {
+        return true;
+    }
+    if (findLabeledControl(dialog, isAddNoteLabel) !== null)
+    {
+        return true;
+    }
+    return /convite|invitation/i.test(dialog.innerText);
+}
+
+// ~~
+
+export function findInviteDialog(): HTMLElement | null
+{
+    let dialogArray = collectDialogArray();
+    for (let dialog of dialogArray)
+    {
+        if (looksLikeInviteDialog(dialog))
+        {
+            return dialog;
+        }
     }
     return null;
 }
@@ -146,10 +285,12 @@ function pageShowsLimit(): boolean
     {
         return true;
     }
-    let dialog = findOpenDialog();
-    if (dialog !== null && isLimitText(dialog.innerText))
+    for (let dialog of collectDialogArray())
     {
-        return true;
+        if (isLimitText(dialog.innerText))
+        {
+            return true;
+        }
     }
     return false;
 }
@@ -161,7 +302,7 @@ function closeDialog(dialog: HTMLElement): void
     let dismiss = findLabeledControl(dialog, isDismissLabel);
     if (dismiss !== null)
     {
-        dismiss.click();
+        pressControl(dismiss);
         return;
     }
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -169,30 +310,25 @@ function closeDialog(dialog: HTMLElement): void
 
 // ~~
 
-function clearNoteField(dialog: HTMLElement): void
+function writeFieldValue(
+    field: HTMLTextAreaElement | HTMLInputElement,
+    value: string
+): void
 {
-    let fieldArray = dialog.querySelectorAll("textarea, input[type='text']");
-    for (let field of fieldArray)
+    let prototype = field instanceof HTMLTextAreaElement
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype;
+    let descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
+    if (descriptor !== undefined && descriptor.set !== undefined)
     {
-        if (!(field instanceof HTMLTextAreaElement) && !(field instanceof HTMLInputElement))
-        {
-            continue;
-        }
-        let prototype = field instanceof HTMLTextAreaElement
-            ? window.HTMLTextAreaElement.prototype
-            : window.HTMLInputElement.prototype;
-        let descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
-        if (descriptor !== undefined && descriptor.set !== undefined)
-        {
-            descriptor.set.call(field, "");
-        }
-        else
-        {
-            field.value = "";
-        }
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-        field.dispatchEvent(new Event("change", { bubbles: true }));
+        descriptor.set.call(field, value);
     }
+    else
+    {
+        field.value = value;
+    }
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 // ~~
@@ -202,11 +338,11 @@ async function waitForDialog(): Promise<HTMLElement | null>
     let startedAt = Date.now();
     while (Date.now() - startedAt < DIALOG_WAIT_MS)
     {
-        let dialog = findOpenDialog();
+        let dialog = findInviteDialog();
         if (dialog !== null)
         {
             await delay(200);
-            return findOpenDialog() ?? dialog;
+            return findInviteDialog() ?? dialog;
         }
         if (pageShowsLimit())
         {
@@ -214,7 +350,7 @@ async function waitForDialog(): Promise<HTMLElement | null>
         }
         await delay(120);
     }
-    return findOpenDialog();
+    return findInviteDialog();
 }
 
 // ~~
@@ -269,7 +405,7 @@ async function clickConnect(card: HTMLElement): Promise<"clicked" | "missing">
     let direct = findLabeledControl(card, isConnectLabel);
     if (direct !== null)
     {
-        direct.click();
+        pressControl(direct);
         return "clicked";
     }
 
@@ -278,7 +414,7 @@ async function clickConnect(card: HTMLElement): Promise<"clicked" | "missing">
     {
         return "missing";
     }
-    more.click();
+    pressControl(more);
     await delay(250);
     let menu = document.querySelector(MENU_SELECTOR);
     if (menu === null)
@@ -290,7 +426,7 @@ async function clickConnect(card: HTMLElement): Promise<"clicked" | "missing">
     {
         return "missing";
     }
-    menuItem.click();
+    pressControl(menuItem);
     return "clicked";
 }
 
@@ -315,7 +451,7 @@ async function findCardWithScroll(profileUrl: string): Promise<HTMLElement | nul
 
 // ~~
 
-async function sendInviteWithoutNote(dialog: HTMLElement): Promise<"sent" | "missing" | "limit" | "email">
+function readInviteBlock(dialog: HTMLElement): "limit" | "email" | null
 {
     let dialogText = dialog.innerText;
     if (isLimitText(dialogText))
@@ -328,14 +464,23 @@ async function sendInviteWithoutNote(dialog: HTMLElement): Promise<"sent" | "mis
         closeDialog(dialog);
         return "email";
     }
+    return null;
+}
 
-    clearNoteField(dialog);
-    await delay(150);
+// ~~
+
+async function sendInviteWithoutNote(dialog: HTMLElement): Promise<"sent" | "missing" | "limit" | "email">
+{
+    let blocked = readInviteBlock(dialog);
+    if (blocked !== null)
+    {
+        return blocked;
+    }
 
     let withoutNote = findLabeledControl(dialog, isSendWithoutNoteLabel);
     if (withoutNote !== null)
     {
-        withoutNote.click();
+        pressControl(withoutNote);
         return "sent";
     }
 
@@ -344,13 +489,72 @@ async function sendInviteWithoutNote(dialog: HTMLElement): Promise<"sent" | "mis
     {
         return "missing";
     }
-    sendButton.click();
+    pressControl(sendButton);
     return "sent";
 }
 
 // ~~
 
-export async function connectFromCard(profileUrl: string): Promise<ConnectResult>
+async function waitForNoteField(dialog: HTMLElement): Promise<HTMLTextAreaElement | null>
+{
+    let startedAt = Date.now();
+    while (Date.now() - startedAt < DIALOG_WAIT_MS)
+    {
+        let current = findInviteDialog() ?? dialog;
+        let field = current.querySelector("textarea");
+        if (field instanceof HTMLTextAreaElement)
+        {
+            return field;
+        }
+        await delay(120);
+    }
+    return null;
+}
+
+// ~~
+
+async function sendInviteWithNote(
+    dialog: HTMLElement,
+    noteText: string
+): Promise<"sent" | "missing" | "limit" | "email">
+{
+    let blocked = readInviteBlock(dialog);
+    if (blocked !== null)
+    {
+        return blocked;
+    }
+
+    let addNote = findLabeledControl(dialog, isAddNoteLabel);
+    if (addNote !== null)
+    {
+        pressControl(addNote);
+        await delay(250);
+    }
+
+    let field = await waitForNoteField(dialog);
+    if (field === null)
+    {
+        return "missing";
+    }
+    writeFieldValue(field, noteText);
+    await delay(150);
+
+    let current = findInviteDialog() ?? dialog;
+    let sendButton = findPlainSendButton(current);
+    if (sendButton === null)
+    {
+        return "missing";
+    }
+    pressControl(sendButton);
+    return "sent";
+}
+
+// ~~
+
+export async function connectFromCard(
+    profileUrl: string,
+    noteText: string
+): Promise<ConnectResult>
 {
     let card = await findCardWithScroll(profileUrl);
     if (card === null)
@@ -390,7 +594,15 @@ export async function connectFromCard(profileUrl: string): Promise<ConnectResult
         };
     }
 
-    let sendOutcome = await sendInviteWithoutNote(dialog);
+    let rawNote = typeof noteText === "string" ? noteText : "";
+    let trimmedNote = rawNote.trim();
+    if (trimmedNote.length > 200)
+    {
+        trimmedNote = trimmedNote.slice(0, 200);
+    }
+    let sendOutcome = trimmedNote.length === 0
+        ? await sendInviteWithoutNote(dialog)
+        : await sendInviteWithNote(dialog, trimmedNote);
     if (sendOutcome === "limit")
     {
         return { outcome: "limit" };
@@ -408,32 +620,35 @@ export async function connectFromCard(profileUrl: string): Promise<ConnectResult
         closeDialog(dialog);
         return {
             outcome: "skipped",
-            reason: "Não achei o botão de enviar sem nota.",
+            reason: trimmedNote.length === 0
+                ? "Não achei o botão de enviar sem nota."
+                : "Não achei o botão de enviar a nota.",
             permanent: false
         };
     }
 
-    await waitForDialogToClose(dialog);
+    let activeDialog = findInviteDialog() ?? dialog;
+    await waitForDialogToClose(activeDialog);
     if (pageShowsLimit())
     {
         return { outcome: "limit" };
     }
-    if (dialog.isConnected)
+    if (activeDialog.isConnected)
     {
-        let stillOpen = window.getComputedStyle(dialog);
+        let stillOpen = window.getComputedStyle(activeDialog);
         if (stillOpen.display !== "none" && stillOpen.visibility !== "hidden")
         {
-            if (isLimitText(dialog.innerText))
+            if (isLimitText(activeDialog.innerText))
             {
-                closeDialog(dialog);
+                closeDialog(activeDialog);
                 return { outcome: "limit" };
             }
             if (await invitationLooksSent(card))
             {
-                closeDialog(dialog);
+                closeDialog(activeDialog);
                 return { outcome: "sent" };
             }
-            closeDialog(dialog);
+            closeDialog(activeDialog);
             return {
                 outcome: "skipped",
                 reason: "O envio não confirmou. Nada foi marcado como enviado.",
