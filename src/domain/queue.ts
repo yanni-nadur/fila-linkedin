@@ -144,28 +144,48 @@ export function getOpenSuggestionCount(
 
 // ~~
 
-export function getWindowTargetByBucket(quota: DailyQuota): RemainingQuota
+function enabledWeight(
+    filterArray: FilterOption[],
+    quotaBucket: QuotaBucket,
+    weight: number
+): number
+{
+    let filter = getFilterForBucket(filterArray, quotaBucket);
+    if (filter === null || !filter.enabled)
+    {
+        return 0;
+    }
+    return weight;
+}
+
+// ~~
+
+export function getWindowTargetByBucket(
+    quota: DailyQuota,
+    filterArray: FilterOption[]
+): RemainingQuota
 {
     let weightArray = [
-        quota.recruiterBr,
-        quota.recruiterAbroad,
-        quota.techLeader
+        enabledWeight(filterArray, "recruiterBr", quota.recruiterBr),
+        enabledWeight(filterArray, "recruiterAbroad", quota.recruiterAbroad),
+        enabledWeight(filterArray, "techLeader", quota.techLeader)
     ];
-    let baseArray = [0, 0, 0];
-    if (quota.dailyTotal <= 0)
+    let enabledWeightSum = weightArray[0] + weightArray[1] + weightArray[2];
+    if (enabledWeightSum <= 0)
     {
         return {
-            recruiterBr: SUGGESTION_WINDOW,
+            recruiterBr: 0,
             recruiterAbroad: 0,
             techLeader: 0
         };
     }
 
+    let baseArray = [0, 0, 0];
     let fractionArray = [0, 0, 0];
     let usedCount = 0;
     for (let index = 0; index < weightArray.length; index += 1)
     {
-        let exact = (weightArray[index] / quota.dailyTotal) * SUGGESTION_WINDOW;
+        let exact = (weightArray[index] / enabledWeightSum) * SUGGESTION_WINDOW;
         let base = Math.floor(exact);
         baseArray[index] = base;
         fractionArray[index] = exact - base;
@@ -176,6 +196,14 @@ export function getWindowTargetByBucket(quota: DailyQuota): RemainingQuota
     let orderArray = [0, 1, 2];
     orderArray.sort(function (leftIndex, rightIndex)
     {
+        if (weightArray[leftIndex] === 0 && weightArray[rightIndex] !== 0)
+        {
+            return 1;
+        }
+        if (weightArray[rightIndex] === 0 && weightArray[leftIndex] !== 0)
+        {
+            return -1;
+        }
         let fractionGap = fractionArray[rightIndex] - fractionArray[leftIndex];
         if (fractionGap !== 0)
         {
@@ -185,6 +213,10 @@ export function getWindowTargetByBucket(quota: DailyQuota): RemainingQuota
     });
     for (let index = 0; index < leftCount; index += 1)
     {
+        if (weightArray[orderArray[index]] === 0)
+        {
+            continue;
+        }
         baseArray[orderArray[index]] += 1;
     }
 

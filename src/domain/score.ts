@@ -1,7 +1,9 @@
 // -- IMPORTS
 
+import { getPlaceDefinition } from "./filters";
 import { matchesFilterKeyword } from "./filters";
 import type { FilterOption } from "./filters";
+import type { FilterPlaceCode } from "./filters";
 import type { BucketedCard } from "./types";
 import type { ScoredCard } from "./types";
 
@@ -65,6 +67,13 @@ const COMPANY_PATTERN_ARRAY: RegExp[] = [
 function readCardText(card: BucketedCard): string
 {
     return `${card.personName} ${card.headlineText} ${card.locationText} ${card.insightText}`;
+}
+
+// ~~
+
+function isFirstDegree(degreeText: string): boolean
+{
+    return /(?:^|[^0-9])1\s*(?:º|°|o|st)(?!\d)|primeiro/i.test(degreeText);
 }
 
 // ~~
@@ -185,6 +194,37 @@ function isLocatedInBrazil(card: BucketedCard): boolean
 
 // ~~
 
+function readPrimaryPlaceName(locationText: string): string
+{
+    let primary = locationText.split(",")[0] ?? "";
+    return primary
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+}
+
+// ~~
+
+function matchesChosenCity(
+    locationText: string,
+    placeCode: FilterPlaceCode
+): boolean
+{
+    if (placeCode === "saoPaulo")
+    {
+        return isSaoPauloCapitalLocation(locationText);
+    }
+    let place = getPlaceDefinition(placeCode);
+    if (place.cityName === null)
+    {
+        return true;
+    }
+    return readPrimaryPlaceName(locationText) === place.cityName;
+}
+
+// ~~
+
 function locationPriorityPoints(
     card: BucketedCard,
     filter: FilterOption
@@ -230,9 +270,22 @@ export function findDiscardReason(
     {
         return "Parece estar no Brasil.";
     }
-    if (filter.secondDegreeOnly && isThirdDegreeOrMore(card.degreeText))
+    let place = getPlaceDefinition(filter.placeCode);
+    if (place.cityName !== null && !matchesChosenCity(card.locationText, filter.placeCode))
     {
-        return "Este filtro fica restrito a 2º grau.";
+        return "Fora da cidade pedida.";
+    }
+    if (isFirstDegree(card.degreeText))
+    {
+        return "Já é 1º grau: essa pessoa já é sua conexão.";
+    }
+    if (filter.degreeCode === "second" && isThirdDegreeOrMore(card.degreeText))
+    {
+        return "Esta posição fica só no 2º grau.";
+    }
+    if (filter.degreeCode === "third" && isSecondDegree(card.degreeText))
+    {
+        return "Esta posição fica só no 3º grau.";
     }
     if (!matchesFilterKeyword(readCardText(card), filter.keywordText))
     {

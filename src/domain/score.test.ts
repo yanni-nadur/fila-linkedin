@@ -154,7 +154,8 @@ describe("score", function ()
             label: "Product design",
             keywordText: "Product Designer",
             placeCode: "brazil",
-            secondDegreeOnly: false
+            degreeCode: "secondAndThird",
+            enabled: true
         };
         let kept = scoreCard({
             profileUrl: "https://www.linkedin.com/in/ada-design",
@@ -199,7 +200,8 @@ describe("score", function ()
             label: "Júnior",
             keywordText: "Desenvolvedor Júnior",
             placeCode: "brazil",
-            secondDegreeOnly: false
+            degreeCode: "secondAndThird",
+            enabled: true
         };
         let scored = scoreCard({
             profileUrl: "https://www.linkedin.com/in/junior-dev",
@@ -212,5 +214,140 @@ describe("score", function ()
             quotaBucket: "techLeader"
         }, juniorFilter);
         expect(scored.discardReason).toBeNull();
+    });
+
+    it("keeps only the chosen city", function ()
+    {
+        let cityFilter: FilterOption = {
+            quotaBucket: "recruiterBr",
+            label: "Belo Horizonte",
+            keywordText: "Tech Recruiter",
+            placeCode: "beloHorizonte",
+            degreeCode: "secondAndThird",
+            enabled: true
+        };
+        let kept = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/bh-recruiter",
+            personName: "BH Recruiter",
+            headlineText: "Tech Recruiter",
+            locationText: "Belo Horizonte, Minas Gerais, Brasil",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/",
+            quotaBucket: "recruiterBr"
+        }, cityFilter);
+        let otherCity = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/sp-recruiter",
+            personName: "SP Recruiter",
+            headlineText: "Tech Recruiter",
+            locationText: "São Paulo, Brasil",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/",
+            quotaBucket: "recruiterBr"
+        }, cityFilter);
+        let neighbor = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/contagem",
+            personName: "Contagem Recruiter",
+            headlineText: "Tech Recruiter",
+            locationText: "Contagem, Minas Gerais, Brasil",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/",
+            quotaBucket: "recruiterBr"
+        }, cityFilter);
+        expect(kept.discardReason).toBeNull();
+        expect(otherCity.discardReason).toMatch(/cidade/i);
+        expect(neighbor.discardReason).toMatch(/cidade/i);
+
+        let saoPauloFilter: FilterOption = {
+            ...cityFilter,
+            placeCode: "saoPaulo"
+        };
+        let capital = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/sp-capital-city",
+            personName: "SP Capital",
+            headlineText: "Tech Recruiter",
+            locationText: "São Paulo, Brasil",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/",
+            quotaBucket: "recruiterBr"
+        }, saoPauloFilter);
+        let osasco = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/osasco",
+            personName: "Osasco Recruiter",
+            headlineText: "Tech Recruiter",
+            locationText: "Osasco, São Paulo, Brasil",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/",
+            quotaBucket: "recruiterBr"
+        }, saoPauloFilter);
+        let niteroiFilter: FilterOption = {
+            ...cityFilter,
+            placeCode: "rioDeJaneiro"
+        };
+        let rio = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/rio",
+            personName: "Rio Recruiter",
+            headlineText: "Tech Recruiter",
+            locationText: "Rio de Janeiro, Brasil",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/",
+            quotaBucket: "recruiterBr"
+        }, niteroiFilter);
+        let niteroi = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/niteroi",
+            personName: "Niteroi Recruiter",
+            headlineText: "Tech Recruiter",
+            locationText: "Niterói, Rio de Janeiro, Brasil",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/",
+            quotaBucket: "recruiterBr"
+        }, niteroiFilter);
+        expect(capital.discardReason).toBeNull();
+        expect(osasco.discardReason).toMatch(/cidade/i);
+        expect(rio.discardReason).toBeNull();
+        expect(niteroi.discardReason).toMatch(/cidade/i);
+    });
+
+    it("keeps the chosen degree and drops someone already connected", function ()
+    {
+        let base = filterFor("recruiterBr");
+        let person = {
+            profileUrl: "https://www.linkedin.com/in/grau",
+            personName: "Grau Recruiter",
+            headlineText: "Tech Recruiter",
+            locationText: "São Paulo, Brasil",
+            degreeText: "3º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
+            quotaBucket: "recruiterBr" as const
+        };
+        expect(scoreCard(person, {
+            ...base,
+            degreeCode: "second"
+        }).discardReason).toMatch(/2º/);
+        expect(scoreCard({
+            ...person,
+            degreeText: "2º"
+        }, {
+            ...base,
+            degreeCode: "third"
+        }).discardReason).toMatch(/3º/);
+        expect(scoreCard({
+            ...person,
+            degreeText: "2º"
+        }, {
+            ...base,
+            degreeCode: "secondAndThird"
+        }).discardReason).toBeNull();
+        expect(scoreCard({
+            ...person,
+            degreeText: "1º"
+        }, base).discardReason).toMatch(/1º/);
     });
 });

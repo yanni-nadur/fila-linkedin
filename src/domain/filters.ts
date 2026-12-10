@@ -4,20 +4,119 @@ import type { QuotaBucket } from "./types";
 
 // -- TYPES
 
-export type FilterPlaceCode = "brazil" | "outsideBrazil" | "any";
+export type FilterPlaceCode =
+    | "brazil"
+    | "outsideBrazil"
+    | "any"
+    | "saoPaulo"
+    | "beloHorizonte"
+    | "rioDeJaneiro"
+    | "curitiba"
+    | "portoAlegre"
+    | "brasilia"
+    | "recife"
+    | "florianopolis"
+    | "campinas";
+
+export type DegreeCode = "secondAndThird" | "second" | "third";
 
 export type FilterOption = {
     quotaBucket: QuotaBucket;
     label: string;
     keywordText: string;
     placeCode: FilterPlaceCode;
-    secondDegreeOnly: boolean;
+    degreeCode: DegreeCode;
+    enabled: boolean;
+};
+
+export type PlaceDefinition = {
+    placeCode: FilterPlaceCode;
+    label: string;
+    geoUrn: string | null;
+    cityName: string | null;
 };
 
 // -- CONSTANTS
 
 const LABEL_LIMIT = 48;
 const KEYWORD_LIMIT = 1500;
+export const NOTE_TEMPLATE_LIMIT = 200;
+
+// City geoUrn values are the city itself, from LinkedIn's location typeahead, not the greater area.
+export const PLACE_DEFINITION_ARRAY: PlaceDefinition[] = [
+    {
+        placeCode: "brazil",
+        label: "Brasil",
+        geoUrn: "106057199",
+        cityName: null
+    },
+    {
+        placeCode: "outsideBrazil",
+        label: "Fora do Brasil",
+        geoUrn: null,
+        cityName: null
+    },
+    {
+        placeCode: "any",
+        label: "Qualquer lugar",
+        geoUrn: null,
+        cityName: null
+    },
+    {
+        placeCode: "saoPaulo",
+        label: "São Paulo",
+        geoUrn: "104746682",
+        cityName: "sao paulo"
+    },
+    {
+        placeCode: "beloHorizonte",
+        label: "Belo Horizonte",
+        geoUrn: "105818291",
+        cityName: "belo horizonte"
+    },
+    {
+        placeCode: "rioDeJaneiro",
+        label: "Rio de Janeiro",
+        geoUrn: "106701406",
+        cityName: "rio de janeiro"
+    },
+    {
+        placeCode: "curitiba",
+        label: "Curitiba",
+        geoUrn: "103501557",
+        cityName: "curitiba"
+    },
+    {
+        placeCode: "portoAlegre",
+        label: "Porto Alegre",
+        geoUrn: "102556749",
+        cityName: "porto alegre"
+    },
+    {
+        placeCode: "brasilia",
+        label: "Brasília",
+        geoUrn: "104413988",
+        cityName: "brasilia"
+    },
+    {
+        placeCode: "recife",
+        label: "Recife",
+        geoUrn: "106236613",
+        cityName: "recife"
+    },
+    {
+        placeCode: "florianopolis",
+        label: "Florianópolis",
+        geoUrn: "106636575",
+        cityName: "florianopolis"
+    },
+    {
+        placeCode: "campinas",
+        label: "Campinas",
+        geoUrn: "103451405",
+        cityName: "campinas"
+    }
+];
 
 const TOKEN_STOPWORD_SET = new Set([
     "and",
@@ -47,7 +146,8 @@ const DEFAULT_FILTER_ARRAY: FilterOption[] = [
             "Tech Talent Acquisition"
         ].join("\n"),
         placeCode: "brazil",
-        secondDegreeOnly: false
+        degreeCode: "secondAndThird",
+        enabled: true
     },
     {
         quotaBucket: "recruiterAbroad",
@@ -62,7 +162,8 @@ const DEFAULT_FILTER_ARRAY: FilterOption[] = [
             "Talent Acquisition LATAM"
         ].join("\n"),
         placeCode: "outsideBrazil",
-        secondDegreeOnly: false
+        degreeCode: "secondAndThird",
+        enabled: true
     },
     {
         quotaBucket: "techLeader",
@@ -79,7 +180,8 @@ const DEFAULT_FILTER_ARRAY: FilterOption[] = [
             "Líder Técnico"
         ].join("\n"),
         placeCode: "brazil",
-        secondDegreeOnly: true
+        degreeCode: "second",
+        enabled: true
     }
 ];
 
@@ -92,8 +194,120 @@ function copyFilter(filter: FilterOption): FilterOption
         label: filter.label,
         keywordText: filter.keywordText,
         placeCode: filter.placeCode,
-        secondDegreeOnly: filter.secondDegreeOnly
+        degreeCode: filter.degreeCode,
+        enabled: filter.enabled
     };
+}
+
+// ~~
+
+export function getPlaceDefinition(placeCode: FilterPlaceCode): PlaceDefinition
+{
+    for (let place of PLACE_DEFINITION_ARRAY)
+    {
+        if (place.placeCode === placeCode)
+        {
+            return place;
+        }
+    }
+    return PLACE_DEFINITION_ARRAY[0];
+}
+
+// ~~
+
+export function hasEnabledFilter(filterArray: FilterOption[]): boolean
+{
+    for (let filter of filterArray)
+    {
+        if (filter.enabled)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ~~
+
+export function normalizeNoteTemplate(value: unknown): string
+{
+    if (typeof value !== "string")
+    {
+        return "";
+    }
+    let text = value.replace(/\r\n/g, "\n");
+    if (text.length > NOTE_TEMPLATE_LIMIT)
+    {
+        return text.slice(0, NOTE_TEMPLATE_LIMIT);
+    }
+    return text;
+}
+
+// ~~
+
+export function readStoredNoteTemplate(value: unknown): string
+{
+    if (typeof value !== "object" || value === null)
+    {
+        return "";
+    }
+    let record = value as { noteTemplateText?: unknown };
+    return normalizeNoteTemplate(record.noteTemplateText);
+}
+
+// ~~
+
+export function applyNoteTemplate(
+    templateText: string,
+    personName: string
+): string
+{
+    let trimmedName = personName.trim();
+    let firstName = "";
+    if (trimmedName.length > 0)
+    {
+        let namePartArray = trimmedName.split(/\s+/);
+        firstName = namePartArray[0];
+    }
+    let noteText = templateText.replaceAll("{nome}", firstName).trim();
+    if (noteText.length > NOTE_TEMPLATE_LIMIT)
+    {
+        return noteText.slice(0, NOTE_TEMPLATE_LIMIT);
+    }
+    return noteText;
+}
+
+// ~~
+
+export function getPositionSignature(filterArray: FilterOption[]): string
+{
+    let partArray: string[] = [];
+    for (let filter of filterArray)
+    {
+        partArray.push([
+            filter.quotaBucket,
+            filter.label.trim(),
+            filter.keywordText.replace(/\r\n/g, "\n").trim(),
+            filter.placeCode,
+            filter.degreeCode,
+            filter.enabled ? "1" : "0"
+        ].join("\u001f"));
+    }
+    return partArray.join("\u001e");
+}
+
+// ~~
+
+export function havePositionsChanged(
+    savedKey: string | null | undefined,
+    filterArray: FilterOption[]
+): boolean
+{
+    if (savedKey === null || savedKey === undefined)
+    {
+        return false;
+    }
+    return savedKey !== getPositionSignature(filterArray);
 }
 
 // ~~
@@ -245,14 +459,48 @@ function readBoundedText(
 
 // ~~
 
+function readDegreeCode(
+    degreeValue: unknown,
+    legacySecondDegreeOnly: unknown,
+    fallback: DegreeCode
+): DegreeCode
+{
+    if (
+        degreeValue === "second"
+        || degreeValue === "third"
+        || degreeValue === "secondAndThird"
+    )
+    {
+        return degreeValue;
+    }
+    if (legacySecondDegreeOnly === true)
+    {
+        return "second";
+    }
+    if (legacySecondDegreeOnly === false)
+    {
+        return "secondAndThird";
+    }
+    return fallback;
+}
+
+// ~~
+
 function readPlaceCode(
     value: unknown,
     fallback: FilterPlaceCode
 ): FilterPlaceCode
 {
-    if (value === "brazil" || value === "outsideBrazil" || value === "any")
+    if (typeof value !== "string")
     {
-        return value;
+        return fallback;
+    }
+    for (let place of PLACE_DEFINITION_ARRAY)
+    {
+        if (place.placeCode === value)
+        {
+            return place.placeCode;
+        }
     }
     return fallback;
 }
@@ -268,15 +516,22 @@ function normalizeOption(
     {
         return copyFilter(fallback);
     }
-    let record = value as Partial<FilterOption>;
+    let record = value as Partial<FilterOption> & {
+        secondDegreeOnly?: unknown;
+    };
     return {
         quotaBucket: fallback.quotaBucket,
         label: readBoundedText(record.label, fallback.label, LABEL_LIMIT),
         keywordText: readBoundedText(record.keywordText, fallback.keywordText, KEYWORD_LIMIT),
         placeCode: readPlaceCode(record.placeCode, fallback.placeCode),
-        secondDegreeOnly: typeof record.secondDegreeOnly === "boolean"
-            ? record.secondDegreeOnly
-            : fallback.secondDegreeOnly
+        degreeCode: readDegreeCode(
+            record.degreeCode,
+            record.secondDegreeOnly,
+            fallback.degreeCode
+        ),
+        enabled: typeof record.enabled === "boolean"
+            ? record.enabled
+            : fallback.enabled
     };
 }
 

@@ -69,15 +69,42 @@ describe("queue", function ()
         expect(getOpenSuggestionCount(2, 3, 5)).toBe(3);
         expect(getOpenSuggestionCount(5, 0, 5)).toBe(0);
         expect(getOpenSuggestionCount(2, 5, 5)).toBe(0);
-        expect(getWindowTargetByBucket(getQuotaForDay(1, 0))).toEqual({
+        expect(getWindowTargetByBucket(getQuotaForDay(1, 0), getDefaultFilterSettings())).toEqual({
             recruiterBr: 3,
             recruiterAbroad: 1,
             techLeader: 1
         });
-        expect(getWindowTargetByBucket(getQuotaForDay(8, 0))).toEqual({
+        expect(getWindowTargetByBucket(getQuotaForDay(8, 0), getDefaultFilterSettings())).toEqual({
             recruiterBr: 3,
             recruiterAbroad: 1,
             techLeader: 1
+        });
+    });
+
+    it("gives all five slots to the only enabled position", function ()
+    {
+        let filterArray = getDefaultFilterSettings();
+        filterArray[1] = {
+            ...filterArray[1],
+            enabled: false
+        };
+        filterArray[2] = {
+            ...filterArray[2],
+            enabled: false
+        };
+        expect(getWindowTargetByBucket(getQuotaForDay(1, 0), filterArray)).toEqual({
+            recruiterBr: 5,
+            recruiterAbroad: 0,
+            techLeader: 0
+        });
+        filterArray[0] = {
+            ...filterArray[0],
+            enabled: false
+        };
+        expect(getWindowTargetByBucket(getQuotaForDay(1, 0), filterArray)).toEqual({
+            recruiterBr: 0,
+            recruiterAbroad: 0,
+            techLeader: 0
         });
     });
 

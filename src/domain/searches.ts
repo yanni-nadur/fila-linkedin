@@ -1,6 +1,7 @@
 // -- IMPORTS
 
 import type { FilterOption } from "./filters";
+import { getPlaceDefinition } from "./filters";
 import { parseKeywordArray } from "./filters";
 import type { QuotaBucket } from "./types";
 
@@ -14,8 +15,6 @@ export type SearchDefinition = {
 };
 
 // -- CONSTANTS
-
-const BRAZIL_GEO_URN = "106057199";
 
 // -- FUNCTIONS
 
@@ -59,9 +58,13 @@ export function withSearchPage(
 
 function getNetworkCodeArray(filter: FilterOption): string[]
 {
-    if (filter.secondDegreeOnly)
+    if (filter.degreeCode === "second")
     {
         return ["S"];
+    }
+    if (filter.degreeCode === "third")
+    {
+        return ["O"];
     }
     return ["S", "O"];
 }
@@ -70,11 +73,7 @@ function getNetworkCodeArray(filter: FilterOption): string[]
 
 function getGeoUrn(filter: FilterOption): string | null
 {
-    if (filter.placeCode === "brazil")
-    {
-        return BRAZIL_GEO_URN;
-    }
-    return null;
+    return getPlaceDefinition(filter.placeCode).geoUrn;
 }
 
 // ~~
@@ -88,6 +87,10 @@ export function getSearchPlanForDay(
     let searchArray: SearchDefinition[] = [];
     for (let filter of filterArray)
     {
+        if (!filter.enabled)
+        {
+            continue;
+        }
         let keywordArray = parseKeywordArray(filter.keywordText);
         if (keywordArray.length === 0)
         {
