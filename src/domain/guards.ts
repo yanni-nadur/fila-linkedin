@@ -33,7 +33,8 @@ export function createEmptyState(): AppState
         todayQueueUrlArray: [],
         todayQueueOn: null,
         searchPagesUsedOn: null,
-        searchPageCount: 0
+        searchPageCount: 0,
+        suggestionFilterKey: null
     };
 }
 
@@ -438,7 +439,48 @@ export function expireStaleQueue(
         ...state,
         entryByUrlMap: entryByUrlMap,
         todayQueueUrlArray: [],
-        todayQueueOn: null
+        todayQueueOn: null,
+        suggestionFilterKey: null
+    };
+}
+
+// ~~
+
+export function withSuggestionFilterKey(
+    state: AppState,
+    suggestionFilterKey: string
+): AppState
+{
+    return {
+        ...state,
+        suggestionFilterKey: suggestionFilterKey
+    };
+}
+
+// ~~
+
+export function releaseTodayQueue(
+    state: AppState,
+    today: string
+): AppState
+{
+    let entryByUrlMap: Record<string, QueueEntry> = {
+        ...state.entryByUrlMap
+    };
+    for (let [profileUrl, entry] of Object.entries(entryByUrlMap))
+    {
+        if (entry.status === "queued" && entry.queuedOn === today)
+        {
+            delete entryByUrlMap[profileUrl];
+        }
+    }
+    return {
+        ...state,
+        entryByUrlMap: entryByUrlMap,
+        todayQueueUrlArray: state.todayQueueUrlArray.filter(function (profileUrl)
+        {
+            return entryByUrlMap[profileUrl] !== undefined;
+        })
     };
 }
 

@@ -57,6 +57,7 @@ export type AppState = {
     todayQueueOn: string | null;
     searchPagesUsedOn: string | null;
     searchPageCount: number;
+    suggestionFilterKey: string | null;
 };
 
 export type SentInvitation = {

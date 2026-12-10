@@ -41,13 +41,17 @@ function migrateState(state: AppState): AppState
         }
         entryByUrlMap[profileUrl] = entry;
     }
-    if (!changed)
+    let suggestionFilterKey = typeof state.suggestionFilterKey === "string"
+        ? state.suggestionFilterKey
+        : null;
+    if (!changed && suggestionFilterKey === state.suggestionFilterKey)
     {
         return state;
     }
     return {
         ...state,
-        entryByUrlMap: entryByUrlMap
+        entryByUrlMap: changed ? entryByUrlMap : state.entryByUrlMap,
+        suggestionFilterKey: suggestionFilterKey
     };
 }
 

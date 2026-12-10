@@ -10,6 +10,7 @@ import { evaluateSendGuard } from "./guards";
 import { expireStaleQueue } from "./guards";
 import { isLimitLockActive } from "./guards";
 import { markSent } from "./guards";
+import { releaseTodayQueue } from "./guards";
 import { withQueuedCards } from "./guards";
 import { getQuotaForDay } from "./quota";
 import type { QueueEntry } from "./types";
@@ -119,5 +120,37 @@ describe("guards", function ()
         expect(next.entryByUrlMap[kept.profileUrl].status).toBe("skipped");
         expect(next.todayQueueUrlArray).toEqual([]);
         expect(expireStaleQueue(state, "2026-01-01").todayQueueUrlArray).toHaveLength(2);
+    });
+
+    it("releases today's suggestions without marking them skipped", function ()
+    {
+        let state = createEmptyState();
+        state.suggestionFilterKey = "mesa-anterior";
+        let queued = {
+            profileUrl: "https://www.linkedin.com/in/ana-lima",
+            personName: "Ana Lima",
+            headlineText: "Tech Recruiter",
+            locationText: "São Paulo",
+            quotaBucket: "recruiterBr" as const,
+            score: 9,
+            searchUrl: "https://www.linkedin.com/search/results/people/?keywords=test"
+        };
+        state = withQueuedCards(state, [queued], "2026-01-01", 1);
+        state = markSent(state, queued.profileUrl, "2026-01-01", 1_000);
+        let waiting = {
+            profileUrl: "https://www.linkedin.com/in/bia-nunes",
+            personName: "Bia Nunes",
+            headlineText: "Tech Recruiter",
+            locationText: "São Paulo",
+            quotaBucket: "recruiterBr" as const,
+            score: 8,
+            searchUrl: "https://www.linkedin.com/search/results/people/?keywords=test"
+        };
+        state = withQueuedCards(state, [waiting], "2026-01-01", 1);
+        let next = releaseTodayQueue(state, "2026-01-01");
+        expect(next.entryByUrlMap[waiting.profileUrl]).toBeUndefined();
+        expect(next.todayQueueUrlArray).not.toContain(waiting.profileUrl);
+        expect(next.entryByUrlMap[queued.profileUrl].status).toBe("sent");
+        expect(next.suggestionFilterKey).toBe("mesa-anterior");
     });
 });

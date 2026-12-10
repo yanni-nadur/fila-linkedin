@@ -19,9 +19,14 @@ import { isLimitLockActive } from "../domain/guards";
 import { markAlreadyPending } from "../domain/guards";
 import { markSent } from "../domain/guards";
 import { markSkipped } from "../domain/guards";
+import { releaseTodayQueue } from "../domain/guards";
 import { withQueuedCards } from "../domain/guards";
+import { withSuggestionFilterKey } from "../domain/guards";
 import { SENT_INVITATIONS_URL } from "../domain/linkedin";
 import type { FilterOption } from "../domain/filters";
+import { getPositionSignature } from "../domain/filters";
+import { hasEnabledFilter } from "../domain/filters";
+import { havePositionsChanged } from "../domain/filters";
 import { getQuotaForDay } from "../domain/quota";
 import { getWeekStartIsoDate } from "../domain/quota";
 import { getOpenByBucket } from "../domain/queue";
@@ -37,6 +42,7 @@ import type { ExtensionFailure } from "../messages";
 import type { ParseInvitationsResponse } from "../messages";
 import type { ParseSearchResponse } from "../messages";
 import type { ConnectResponse } from "../messages";
+import { readFilterSettings } from "../storage/filters";
 import { readState } from "../storage/log";
 import { writeState } from "../storage/log";
 import { ensureLinkedInTab } from "./linkedin-tab";
@@ -90,6 +96,14 @@ export async function loadPanelState(now: Date): Promise<AppState>
 {
     let today = getTodayIsoDate(now);
     let state = expireStaleQueue(ensureWarmup(await readState(), now), today);
+    if (
+        state.suggestionFilterKey === null
+        && countQueuedOnDate(state, today) > 0
+    )
+    {
+        let filterArray = await readFilterSettings();
+        state = withSuggestionFilterKey(state, getPositionSignature(filterArray));
+    }
     await writeState(state);
     return state;
 }
@@ -140,11 +154,14 @@ export async function buildTodayQueue(
     }
 
     let queuedAtStart = countQueuedOnDate(state, today);
-    if (getOpenSuggestionCount(queuedAtStart, sentCount, quota.dailyTotal) === 0)
+    let openAtStart = getOpenSuggestionCount(queuedAtStart, sentCount, quota.dailyTotal);
+    let filterKey = getPositionSignature(filterArray);
+    let positionsChanged = havePositionsChanged(state.suggestionFilterKey, filterArray);
+    if (openAtStart === 0 && !positionsChanged)
     {
         return {
             state: state,
-            noticeText: "A mesa já tem 5 sugestões. Envie ou pule alguém para abrir espaço."
+            noticeText: "A mesa já tem 5 sugestões. Envie ou pule alguém para abrir espaço, ou mude uma posição para atualizar."
         };
     }
 
@@ -153,12 +170,31 @@ export async function buildTodayQueue(
     {
         return {
             state: state,
-            noticeText: "Preencha pelo menos uma posição."
+            noticeText: hasEnabledFilter(filterArray)
+                ? "Preencha pelo menos uma posição."
+                : "Ative pelo menos uma posição."
         };
     }
 
     let tabId = await ensureLinkedInTab(withSearchPage(planArray[0].url, 1));
+    let mesaSnapshot = state;
+    let replacedQueue = false;
     let working = state;
+    if (positionsChanged && queuedAtStart > 0)
+    {
+        working = releaseTodayQueue(state, today);
+        replacedQueue = true;
+    }
+
+    async function failSearch(errorText: string): Promise<never>
+    {
+        if (replacedQueue && countQueuedOnDate(working, today) === 0)
+        {
+            working = mesaSnapshot;
+        }
+        await writeState(working);
+        throw new Error(errorText);
+    }
 
     async function readSearchPage(
         pageNumber: number,
@@ -190,13 +226,11 @@ export async function buildTodayQueue(
             );
             if (isFailure(response))
             {
-                await writeState(working);
-                throw new Error(response.error);
+                return failSearch(response.error);
             }
             if (response.cardArray.length === 0 && !response.emptyState && pageNumber === 1)
             {
-                await writeState(working);
-                throw new Error(
+                return failSearch(
                     `Não li cards em “${search.label}”. Recarregue a aba do LinkedIn e tente de novo.`
                 );
             }
@@ -227,7 +261,7 @@ export async function buildTodayQueue(
                 : selectForQuota(
                     bucketedArray,
                     getOpenByBucket(
-                        getWindowTargetByBucket(quota),
+                        getWindowTargetByBucket(quota, filterArray),
                         countQueuedByBucket(working, today)
                     ),
                     blockedUrlSet,
@@ -281,14 +315,41 @@ export async function buildTodayQueue(
     }
 
     let queuedCount = countQueuedOnDate(working, today);
-    let addedCount = queuedCount - queuedAtStart;
+    let addedCount = replacedQueue
+        ? queuedCount
+        : queuedCount - queuedAtStart;
     if (addedCount <= 0)
     {
+        if (replacedQueue)
+        {
+            working = mesaSnapshot;
+            await writeState(working);
+            return {
+                state: working,
+                noticeText: "Ninguém novo com essas posições. A mesa continua igual, e ninguém foi pulado."
+            };
+        }
         working = clearSearchBudget(working);
         await writeState(working);
         return {
             state: working,
             noticeText: "Ninguém novo nessas páginas. Ajuste as posições ou tente de novo."
+        };
+    }
+    working = withSuggestionFilterKey(working, filterKey);
+    await writeState(working);
+    if (replacedQueue)
+    {
+        if (addedCount === 1)
+        {
+            return {
+                state: working,
+                noticeText: "Mesa atualizada com 1 sugestão. As anteriores saíram sem serem puladas."
+            };
+        }
+        return {
+            state: working,
+            noticeText: `Mesa atualizada com ${addedCount} sugestões. As anteriores saíram sem serem puladas.`
         };
     }
     if (addedCount === 1)
@@ -309,7 +370,8 @@ export async function buildTodayQueue(
 export async function connectPerson(
     profileUrl: string,
     now: Date,
-    onActivity: (activityText: string) => void
+    onActivity: (activityText: string) => void,
+    noteText: string = ""
 ): Promise<SessionNotice>
 {
     let state = ensureWarmup(await readState(), now);
@@ -336,15 +398,21 @@ export async function connectPerson(
         };
     }
 
+    let trimmedNote = noteText.trim();
     onActivity(`Abrindo a busca de ${entry.personName}…`);
     let tabId = await ensureLinkedInTab(entry.searchUrl);
     await navigateTab(tabId, entry.searchUrl);
-    onActivity(`Confirmando o convite de ${entry.personName} sem nota…`);
+    onActivity(
+        trimmedNote.length > 0
+            ? `Confirmando o convite de ${entry.personName} com nota…`
+            : `Confirmando o convite de ${entry.personName} sem nota…`
+    );
     let response = await sendTabMessage<ConnectResponse | ExtensionFailure>(
         tabId,
         {
             type: "CONNECT",
-            profileUrl: profileUrl
+            profileUrl: profileUrl,
+            noteText: trimmedNote
         },
         false
     );
@@ -358,7 +426,9 @@ export async function connectPerson(
     if (response.outcome === "sent")
     {
         next = markSent(state, profileUrl, today, Date.now());
-        noticeText = `Convite enviado para ${entry.personName}, sem nota.`;
+        noticeText = trimmedNote.length > 0
+            ? `Convite enviado para ${entry.personName}.`
+            : `Convite enviado para ${entry.personName}, sem nota.`;
     }
     else if (response.outcome === "alreadyPending")
     {
