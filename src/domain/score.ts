@@ -1,5 +1,7 @@
 // -- IMPORTS
 
+import { matchesFilterKeyword } from "./filters";
+import type { FilterOption } from "./filters";
 import type { BucketedCard } from "./types";
 import type { ScoredCard } from "./types";
 
@@ -23,15 +25,7 @@ const STACK_PATTERN_ARRAY: RegExp[] = [
 
 const JAVA_PATTERN = /\bjava\b/i;
 
-const TECH_RECRUITER_PATTERN = /tech recruiter|technical recruiter|talent acquisition|recrutador de ti|recrutador tech|tech talent|it recruiter|talent partner/i;
-
-const RECRUITER_SIGNAL_PATTERN = /recruiter|recrutador|recruitment|recrutamento|\btalent\b/i;
-
 const GENERIC_HR_PATTERN = /recursos humanos|human resources|\bhrbp\b|hr generalist|generalista de rh|business partner|people partner|departamento pessoal/i;
-
-const TECH_LEADER_TITLE_PATTERN = /\bcto\b|chief technology|tech(?:nology)? manager|engineering manager|head of engineering|head of technology|head of tech|\bvp\b.? engineering|vice president of engineering|diretor(?:a)? de tecnologia|diretor(?:a)? de engenharia|gerente de tecnologia|gerente de engenharia|tech lead|technical lead|l[ií]der t[eé]cnico|engineering director|director of engineering/i;
-
-const IC_ENGINEER_PATTERN = /software engineer|desenvolvedor|desenvolvedora|engenheir[oa] de software|full[\s-]?stack developer|backend developer|frontend developer|front-end developer/i;
 
 const BRAZIL_GEO_URN = "106057199";
 
@@ -183,9 +177,20 @@ export function isSaoPauloNearbyLocation(locationText: string): boolean
 
 // ~~
 
-function locationPriorityPoints(card: BucketedCard): number
+function isLocatedInBrazil(card: BucketedCard): boolean
 {
-    if (card.quotaBucket === "recruiterAbroad")
+    return BRAZIL_LOCATION_PATTERN.test(card.locationText)
+        || BRAZIL_LOCATION_PATTERN.test(card.headlineText);
+}
+
+// ~~
+
+function locationPriorityPoints(
+    card: BucketedCard,
+    filter: FilterOption
+): number
+{
+    if (filter.placeCode !== "brazil")
     {
         return 0;
     }
@@ -197,7 +202,7 @@ function locationPriorityPoints(card: BucketedCard): number
     {
         return 4;
     }
-    if (BRAZIL_LOCATION_PATTERN.test(card.locationText) || BRAZIL_LOCATION_PATTERN.test(card.headlineText))
+    if (isLocatedInBrazil(card))
     {
         return 2;
     }
@@ -206,99 +211,53 @@ function locationPriorityPoints(card: BucketedCard): number
 
 // ~~
 
-export function findDiscardReason(card: BucketedCard): string | null
+export function findDiscardReason(
+    card: BucketedCard,
+    filter: FilterOption
+): string | null
 {
-    let text = readCardText(card);
-    if (DISCARD_PATTERN.test(card.headlineText))
+    let asksForDiscardedProfile = DISCARD_PATTERN.test(filter.keywordText);
+    if (!asksForDiscardedProfile && DISCARD_PATTERN.test(card.headlineText))
     {
         return "Fora do perfil: júnior, estágio, comercial ou mentoria.";
     }
 
-    if (card.quotaBucket === "techLeader")
+    if (filter.placeCode === "brazil" && !hasBrazilSignal(card))
     {
-        if (RECRUITER_SIGNAL_PATTERN.test(card.headlineText) || GENERIC_HR_PATTERN.test(card.headlineText))
-        {
-            return "Headline de recrutamento ou RH.";
-        }
-        if (!TECH_LEADER_TITLE_PATTERN.test(card.headlineText))
-        {
-            if (IC_ENGINEER_PATTERN.test(card.headlineText))
-            {
-                return "Perfil de IC, não de liderança.";
-            }
-            return "Sem cargo de liderança tech (CTO, Tech Lead, EM, Head…).";
-        }
-        if (isThirdDegreeOrMore(card.degreeText))
-        {
-            return "Liderança fica restrita a 2º grau.";
-        }
-        if (!hasBrazilSignal(card))
-        {
-            return "Liderança fica restrita ao Brasil.";
-        }
-        return null;
+        return "Sem sinal de Brasil.";
     }
-
-    if (!RECRUITER_SIGNAL_PATTERN.test(text))
+    if (filter.placeCode === "outsideBrazil" && isLocatedInBrazil(card))
     {
-        return "Sem sinal de recrutamento.";
+        return "Parece estar no Brasil.";
     }
-
-    if (card.quotaBucket === "recruiterBr")
+    if (filter.secondDegreeOnly && isThirdDegreeOrMore(card.degreeText))
     {
-        if (!hasBrazilSignal(card))
-        {
-            return "Recrutador sem sinal de Brasil.";
-        }
-        return null;
+        return "Este filtro fica restrito a 2º grau.";
     }
-
-    let hasAbroadSignal = ABROAD_SIGNAL_PATTERN.test(text);
-    let locatedInBrazil = BRAZIL_LOCATION_PATTERN.test(card.locationText);
-    if (locatedInBrazil && !hasAbroadSignal)
+    if (!matchesFilterKeyword(readCardText(card), filter.keywordText))
     {
-        return "Parece recrutador no Brasil, não fora.";
-    }
-    if (!hasAbroadSignal && !/brazil|brasil/i.test(text))
-    {
-        return "Sem sinal de LATAM, Brazil, nearshore ou remote.";
+        return "Não combina com o filtro.";
     }
     return null;
 }
 
 // ~~
 
-export function computeScore(card: BucketedCard): number
+export function computeScore(
+    card: BucketedCard,
+    filter: FilterOption
+): number
 {
     let text = readCardText(card);
-    let includeJava = card.quotaBucket !== "techLeader";
-    let stackHitCount = countStackHits(text, includeJava);
+    let stackHitCount = countStackHits(text, true);
     let stackPoints = stackHitCount * 2;
     if (stackPoints > 8)
     {
         stackPoints = 8;
     }
 
-    let score = 0;
-    if (card.quotaBucket === "techLeader")
-    {
-        score += 6;
-        score += Math.min(4, stackPoints);
-    }
-    else
-    {
-        score += stackPoints;
-        if (TECH_RECRUITER_PATTERN.test(text))
-        {
-            score += 6;
-        }
-        else if (RECRUITER_SIGNAL_PATTERN.test(text))
-        {
-            score += 2;
-        }
-    }
-
-    if (GENERIC_HR_PATTERN.test(text))
+    let score = 6 + stackPoints;
+    if (GENERIC_HR_PATTERN.test(text) && !GENERIC_HR_PATTERN.test(filter.keywordText))
     {
         score -= 5;
     }
@@ -306,7 +265,7 @@ export function computeScore(card: BucketedCard): number
     {
         score += 3;
     }
-    score += locationPriorityPoints(card);
+    score += locationPriorityPoints(card, filter);
     if (isSecondDegree(card.degreeText))
     {
         score += 2;
@@ -315,7 +274,7 @@ export function computeScore(card: BucketedCard): number
     {
         score += 8;
     }
-    if (card.quotaBucket === "recruiterAbroad" && ABROAD_SIGNAL_PATTERN.test(text))
+    if (filter.placeCode === "outsideBrazil" && ABROAD_SIGNAL_PATTERN.test(text))
     {
         score += 3;
     }
@@ -324,10 +283,13 @@ export function computeScore(card: BucketedCard): number
 
 // ~~
 
-export function scoreCard(card: BucketedCard): ScoredCard
+export function scoreCard(
+    card: BucketedCard,
+    filter: FilterOption
+): ScoredCard
 {
-    let discardReason = findDiscardReason(card);
-    let score = discardReason === null ? computeScore(card) : 0;
+    let discardReason = findDiscardReason(card, filter);
+    let score = discardReason === null ? computeScore(card, filter) : 0;
     if (discardReason === null && score < MINIMUM_SCORE)
     {
         discardReason = "Pontuação baixa para a cota.";

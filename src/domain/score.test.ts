@@ -3,12 +3,27 @@
 import { describe, expect, it } from "vitest";
 import fixtureHtml from "../fixtures/search-card.html?raw";
 import { parseSearchCards } from "../content/search-parser";
+import { getDefaultFilterSettings } from "./filters";
+import { getFilterForBucket } from "./filters";
+import type { FilterOption } from "./filters";
 import { isSaoPauloCapitalLocation } from "./score";
 import { isSaoPauloNearbyLocation } from "./score";
 import { scoreCard } from "./score";
 import type { QuotaBucket } from "./types";
 
 // -- FUNCTIONS
+
+function filterFor(quotaBucket: QuotaBucket): FilterOption
+{
+    let filter = getFilterForBucket(getDefaultFilterSettings(), quotaBucket);
+    if (filter === null)
+    {
+        throw new Error("Filtro ausente.");
+    }
+    return filter;
+}
+
+// ~~
 
 function scoreFixture(
     slug: string,
@@ -29,7 +44,7 @@ function scoreFixture(
     return scoreCard({
         ...parsed,
         quotaBucket: quotaBucket
-    });
+    }, filterFor(quotaBucket));
 }
 
 // -- STATEMENTS
@@ -70,8 +85,8 @@ describe("score", function ()
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
             quotaBucket: "techLeader"
-        });
-        expect(ic.discardReason).toMatch(/IC|liderança/i);
+        }, filterFor("techLeader"));
+        expect(ic.discardReason).toMatch(/filtro/i);
     });
 
     it("keeps a plain Tech Recruiter without stack words and ignores Junior in the name", function ()
@@ -89,7 +104,7 @@ describe("score", function ()
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
             quotaBucket: "techLeader"
-        });
+        }, filterFor("techLeader"));
         expect(scored.discardReason).toBeNull();
         expect(scored.score).toBeGreaterThanOrEqual(5);
     });
@@ -116,7 +131,7 @@ describe("score", function ()
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
             quotaBucket: "recruiterBr"
-        });
+        }, filterFor("recruiterBr"));
         let nearby = scoreCard({
             profileUrl: "https://www.linkedin.com/in/sp-nearby",
             personName: "SP Nearby",
@@ -126,9 +141,76 @@ describe("score", function ()
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
             quotaBucket: "recruiterBr"
-        });
+        }, filterFor("recruiterBr"));
         expect(capital.discardReason).toBeNull();
         expect(nearby.discardReason).toBeNull();
         expect(capital.score).toBeGreaterThan(nearby.score);
+    });
+
+    it("follows a custom filter for another area", function ()
+    {
+        let designerFilter: FilterOption = {
+            quotaBucket: "recruiterBr",
+            label: "Product design",
+            keywordText: "Product Designer",
+            placeCode: "brazil",
+            secondDegreeOnly: false
+        };
+        let kept = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/ada-design",
+            personName: "Ada Design",
+            headlineText: "Product Designer | Nubank",
+            locationText: "São Paulo, Brasil",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/?keywords=Product%20Designer&geoUrn=%5B%22106057199%22%5D",
+            quotaBucket: "recruiterBr"
+        }, designerFilter);
+        let recruiter = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/tech-recruiter",
+            personName: "Tech Recruiter",
+            headlineText: "Tech Recruiter | Nubank",
+            locationText: "São Paulo, Brasil",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/?keywords=Product%20Designer&geoUrn=%5B%22106057199%22%5D",
+            quotaBucket: "recruiterBr"
+        }, designerFilter);
+        let abroad = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/lisbon-design",
+            personName: "Lisbon Design",
+            headlineText: "Product Designer",
+            locationText: "Lisbon, Portugal",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/?keywords=Product%20Designer",
+            quotaBucket: "recruiterBr"
+        }, designerFilter);
+        expect(kept.discardReason).toBeNull();
+        expect(kept.score).toBeGreaterThanOrEqual(5);
+        expect(recruiter.discardReason).toMatch(/filtro/i);
+        expect(abroad.discardReason).toMatch(/Brasil/i);
+    });
+
+    it("keeps a junior when the filter itself asks for that profile", function ()
+    {
+        let juniorFilter: FilterOption = {
+            quotaBucket: "techLeader",
+            label: "Júnior",
+            keywordText: "Desenvolvedor Júnior",
+            placeCode: "brazil",
+            secondDegreeOnly: false
+        };
+        let scored = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/junior-dev",
+            personName: "Ana Costa",
+            headlineText: "Desenvolvedor Júnior Java",
+            locationText: "São Paulo, Brasil",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
+            quotaBucket: "techLeader"
+        }, juniorFilter);
+        expect(scored.discardReason).toBeNull();
     });
 });

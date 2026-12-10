@@ -1,5 +1,7 @@
 // -- IMPORTS
 
+import type { FilterOption } from "./filters";
+import { parseKeywordArray } from "./filters";
 import type { QuotaBucket } from "./types";
 
 // -- TYPES
@@ -14,39 +16,6 @@ export type SearchDefinition = {
 // -- CONSTANTS
 
 const BRAZIL_GEO_URN = "106057199";
-
-const RECRUITER_BR_KEYWORD_ARRAY = [
-    "Tech Recruiter",
-    "Talent Acquisition",
-    "Technical Recruiter",
-    "Tech Recruiter São Paulo",
-    "Talent Acquisition São Paulo",
-    "Recrutador Tech",
-    "Recrutador de TI",
-    "Tech Talent Acquisition"
-];
-
-const RECRUITER_ABROAD_KEYWORD_ARRAY = [
-    "Technical Recruiter LATAM",
-    "Technical Recruiter Brazil",
-    "Technical Recruiter Latin America",
-    "Technical Recruiter nearshore",
-    "Technical Recruiter remote",
-    "Tech Recruiter LATAM",
-    "Talent Acquisition LATAM"
-];
-
-const TECH_LEADER_KEYWORD_ARRAY = [
-    "CTO",
-    "Tech Lead",
-    "Engineering Manager",
-    "Head of Engineering",
-    "Tech Manager",
-    "VP Engineering",
-    "Diretor de Tecnologia",
-    "Gerente de Engenharia",
-    "Líder Técnico"
-];
 
 // -- FUNCTIONS
 
@@ -69,77 +38,73 @@ export function buildPeopleSearchUrl(
 
 // ~~
 
-function buildSearchArray(
-    keywordArray: string[],
-    quotaBucket: QuotaBucket,
-    networkCodeArray: string[],
-    geoUrn: string | null,
-    idPrefix: string
+export function withSearchPage(
+    url: string,
+    pageNumber: number
+): string
+{
+    let parsed = new URL(url);
+    if (pageNumber > 1)
+    {
+        parsed.searchParams.set("page", String(pageNumber));
+    }
+    else
+    {
+        parsed.searchParams.delete("page");
+    }
+    return parsed.toString();
+}
+
+// ~~
+
+function getNetworkCodeArray(filter: FilterOption): string[]
+{
+    if (filter.secondDegreeOnly)
+    {
+        return ["S"];
+    }
+    return ["S", "O"];
+}
+
+// ~~
+
+function getGeoUrn(filter: FilterOption): string | null
+{
+    if (filter.placeCode === "brazil")
+    {
+        return BRAZIL_GEO_URN;
+    }
+    return null;
+}
+
+// ~~
+
+export function getSearchPlanForDay(
+    dayNumber: number,
+    filterArray: FilterOption[]
 ): SearchDefinition[]
 {
+    let safeDay = dayNumber < 1 ? 1 : dayNumber;
     let searchArray: SearchDefinition[] = [];
-    for (let index = 0; index < keywordArray.length; index += 1)
+    for (let filter of filterArray)
     {
-        let keywordText = keywordArray[index];
+        let keywordArray = parseKeywordArray(filter.keywordText);
+        if (keywordArray.length === 0)
+        {
+            continue;
+        }
+        let keywordIndex = (safeDay - 1) % keywordArray.length;
+        let keywordText = keywordArray[keywordIndex];
         searchArray.push({
-            id: `${idPrefix}-${index}`,
-            quotaBucket: quotaBucket,
+            id: `${filter.quotaBucket}-${keywordIndex}`,
+            quotaBucket: filter.quotaBucket,
             label: keywordText,
-            url: buildPeopleSearchUrl(keywordText, networkCodeArray, geoUrn)
+            url: buildPeopleSearchUrl(
+                keywordText,
+                getNetworkCodeArray(filter),
+                getGeoUrn(filter)
+            )
         });
     }
     return searchArray;
-}
-
-// ~~
-
-export function getSearchCatalog(): SearchDefinition[]
-{
-    let recruiterBrArray = buildSearchArray(
-        RECRUITER_BR_KEYWORD_ARRAY,
-        "recruiterBr",
-        ["S", "O"],
-        BRAZIL_GEO_URN,
-        "br"
-    );
-    let recruiterAbroadArray = buildSearchArray(
-        RECRUITER_ABROAD_KEYWORD_ARRAY,
-        "recruiterAbroad",
-        ["S", "O"],
-        null,
-        "abroad"
-    );
-    let techLeaderArray = buildSearchArray(
-        TECH_LEADER_KEYWORD_ARRAY,
-        "techLeader",
-        ["S"],
-        BRAZIL_GEO_URN,
-        "leader"
-    );
-    return recruiterBrArray.concat(recruiterAbroadArray, techLeaderArray);
-}
-
-// ~~
-
-export function getSearchPlanForDay(dayNumber: number): SearchDefinition[]
-{
-    let catalog = getSearchCatalog();
-    let recruiterBrArray = catalog.filter(function (search)
-    {
-        return search.quotaBucket === "recruiterBr";
-    });
-    let recruiterAbroadArray = catalog.filter(function (search)
-    {
-        return search.quotaBucket === "recruiterAbroad";
-    });
-    let techLeaderArray = catalog.filter(function (search)
-    {
-        return search.quotaBucket === "techLeader";
-    });
-
-    let safeDay = dayNumber < 1 ? 1 : dayNumber;
-    let recruiterBr = recruiterBrArray[safeDay % recruiterBrArray.length];
-    let recruiterAbroad = recruiterAbroadArray[safeDay % recruiterAbroadArray.length];
-    let techLeader = techLeaderArray[safeDay % techLeaderArray.length];
-    return [recruiterBr, recruiterAbroad, techLeader];
 }
