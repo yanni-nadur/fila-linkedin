@@ -3,11 +3,23 @@ import { defineManifest } from "@crxjs/vite-plugin";
 export default defineManifest({
     manifest_version: 3,
     name: "Fila LinkedIn",
-    version: "0.1.0",
+    version: "0.1.1",
     minimum_chrome_version: "116",
     description: "Monta uma fila diária de conexões e deixa um clique humano em cada convite, sem nota.",
+    icons: {
+        "16": "icons/icon-16.png",
+        "32": "icons/icon-32.png",
+        "48": "icons/icon-48.png",
+        "128": "icons/icon-128.png"
+    },
     action: {
-        default_title: "Abrir a fila do dia"
+        default_title: "Abrir a fila do dia",
+        default_icon: {
+            "16": "icons/icon-16.png",
+            "32": "icons/icon-32.png",
+            "48": "icons/icon-48.png",
+            "128": "icons/icon-128.png"
+        }
     },
     side_panel: {
         default_path: "src/sidepanel/index.html"
