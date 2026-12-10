@@ -27,6 +27,9 @@ import type { FilterOption } from "../domain/filters";
 import { getPositionSignature } from "../domain/filters";
 import { hasEnabledFilter } from "../domain/filters";
 import { havePositionsChanged } from "../domain/filters";
+import { countNotesSentInMonth } from "../domain/note-quota";
+import { evaluateNoteGuard } from "../domain/note-quota";
+import { isNoteLongEnough } from "../domain/note-quota";
 import { getQuotaForDay } from "../domain/quota";
 import { getWeekStartIsoDate } from "../domain/quota";
 import { getOpenByBucket } from "../domain/queue";
@@ -45,6 +48,7 @@ import type { ConnectResponse } from "../messages";
 import { readFilterSettings } from "../storage/filters";
 import { readState } from "../storage/log";
 import { writeState } from "../storage/log";
+import { readPremiumOnTab } from "./account";
 import { ensureLinkedInTab } from "./linkedin-tab";
 import { navigateTab } from "./linkedin-tab";
 import { sendTabMessage } from "./linkedin-tab";
@@ -161,7 +165,7 @@ export async function buildTodayQueue(
     {
         return {
             state: state,
-            noticeText: "A mesa já tem 5 sugestões. Envie ou pule alguém para abrir espaço, ou mude uma posição para atualizar."
+            noticeText: "A mesa já tem 5 sugestões. Envie ou pule alguém para abrir espaço, ou mude um filtro para atualizar."
         };
     }
 
@@ -171,8 +175,8 @@ export async function buildTodayQueue(
         return {
             state: state,
             noticeText: hasEnabledFilter(filterArray)
-                ? "Preencha pelo menos uma posição."
-                : "Ative pelo menos uma posição."
+                ? "Preencha pelo menos um filtro."
+                : "Ative pelo menos um filtro."
         };
     }
 
@@ -326,14 +330,14 @@ export async function buildTodayQueue(
             await writeState(working);
             return {
                 state: working,
-                noticeText: "Ninguém novo com essas posições. A mesa continua igual, e ninguém foi pulado."
+                noticeText: "Ninguém novo com esses filtros. A mesa continua igual, e ninguém foi pulado."
             };
         }
         working = clearSearchBudget(working);
         await writeState(working);
         return {
             state: working,
-            noticeText: "Ninguém novo nessas páginas. Ajuste as posições ou tente de novo."
+            noticeText: "Ninguém novo nessas páginas. Ajuste os filtros ou tente de novo."
         };
     }
     working = withSuggestionFilterKey(working, filterKey);
@@ -399,9 +403,29 @@ export async function connectPerson(
     }
 
     let trimmedNote = noteText.trim();
+    if (trimmedNote.length > 0 && !isNoteLongEnough(trimmedNote))
+    {
+        return {
+            state: state,
+            noticeText: "A nota precisa ter mais de 100 caracteres."
+        };
+    }
+
     onActivity(`Abrindo a busca de ${entry.personName}…`);
     let tabId = await ensureLinkedInTab(entry.searchUrl);
     await navigateTab(tabId, entry.searchUrl);
+    if (trimmedNote.length > 0)
+    {
+        let premium = await readPremiumOnTab(tabId);
+        let noteGuard = evaluateNoteGuard(countNotesSentInMonth(state, today), premium);
+        if (!noteGuard.ok)
+        {
+            return {
+                state: state,
+                noticeText: noteGuard.reason
+            };
+        }
+    }
     onActivity(
         trimmedNote.length > 0
             ? `Confirmando o convite de ${entry.personName} com nota…`
@@ -425,9 +449,9 @@ export async function connectPerson(
     let noticeText = "";
     if (response.outcome === "sent")
     {
-        next = markSent(state, profileUrl, today, Date.now());
+        next = markSent(state, profileUrl, today, Date.now(), trimmedNote.length > 0);
         noticeText = trimmedNote.length > 0
-            ? `Convite enviado para ${entry.personName}.`
+            ? `Convite enviado para ${entry.personName}, com nota.`
             : `Convite enviado para ${entry.personName}, sem nota.`;
     }
     else if (response.outcome === "alreadyPending")
@@ -439,6 +463,10 @@ export async function connectPerson(
     {
         next = applyLimitLock(state, today);
         noticeText = `O LinkedIn mostrou limite. Fila travada até ${next.limitLockedUntil}. O teto seguinte desce um degrau.`;
+    }
+    else if (response.outcome === "noteLimit")
+    {
+        noticeText = "O LinkedIn indicou que as notas deste mês já foram usadas.";
     }
     else if (response.outcome === "notFound")
     {

@@ -29,17 +29,25 @@ function migrateState(state: AppState): AppState
     let changed = false;
     for (let [profileUrl, entry] of Object.entries(state.entryByUrlMap))
     {
+        let nextEntry = entry;
         let quotaBucket = entry.quotaBucket as string;
         if (quotaBucket === "engineer")
         {
-            changed = true;
-            entryByUrlMap[profileUrl] = {
-                ...entry,
+            nextEntry = {
+                ...nextEntry,
                 quotaBucket: "techLeader"
             };
-            continue;
+            changed = true;
         }
-        entryByUrlMap[profileUrl] = entry;
+        if (nextEntry.sentWithNote !== true && nextEntry.sentWithNote !== false)
+        {
+            nextEntry = {
+                ...nextEntry,
+                sentWithNote: false
+            };
+            changed = true;
+        }
+        entryByUrlMap[profileUrl] = nextEntry;
     }
     let suggestionFilterKey = typeof state.suggestionFilterKey === "string"
         ? state.suggestionFilterKey

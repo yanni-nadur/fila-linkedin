@@ -1,6 +1,7 @@
 // -- IMPORTS
 
 import type { FilterOption } from "./filters";
+import type { SearchModeCode } from "./filters";
 import { getPlaceDefinition } from "./filters";
 import { parseKeywordArray } from "./filters";
 import type { QuotaBucket } from "./types";
@@ -18,14 +19,30 @@ export type SearchDefinition = {
 
 // -- FUNCTIONS
 
+function keywordForLinkedIn(
+    keywordText: string,
+    searchMode: SearchModeCode
+): string
+{
+    if (searchMode !== "exact")
+    {
+        return keywordText;
+    }
+    let phrase = keywordText.replace(/"/g, "").trim();
+    return `"${phrase}"`;
+}
+
+// ~~
+
 export function buildPeopleSearchUrl(
     keywordText: string,
     networkCodeArray: string[],
-    geoUrn: string | null
+    geoUrn: string | null,
+    searchMode: SearchModeCode = "approximate"
 ): string
 {
     let parameter = new URLSearchParams();
-    parameter.set("keywords", keywordText);
+    parameter.set("keywords", keywordForLinkedIn(keywordText, searchMode));
     parameter.set("network", JSON.stringify(networkCodeArray));
     parameter.set("origin", "FACETED_SEARCH");
     if (geoUrn !== null)
@@ -105,7 +122,8 @@ export function getSearchPlanForDay(
             url: buildPeopleSearchUrl(
                 keywordText,
                 getNetworkCodeArray(filter),
-                getGeoUrn(filter)
+                getGeoUrn(filter),
+                filter.searchMode
             )
         });
     }

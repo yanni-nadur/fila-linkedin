@@ -1,5 +1,6 @@
 // -- IMPORTS
 
+import { readNoteAllowance } from "../domain/note-quota";
 import type { ConnectResult } from "../domain/types";
 import { findResultElementByProfileUrl } from "./search-parser";
 import { getControlLabel } from "./labels";
@@ -516,12 +517,17 @@ async function waitForNoteField(dialog: HTMLElement): Promise<HTMLTextAreaElemen
 async function sendInviteWithNote(
     dialog: HTMLElement,
     noteText: string
-): Promise<"sent" | "missing" | "limit" | "email">
+): Promise<"sent" | "missing" | "limit" | "email" | "noteLimit">
 {
     let blocked = readInviteBlock(dialog);
     if (blocked !== null)
     {
         return blocked;
+    }
+    if (readNoteAllowance(dialog.innerText) === "closed")
+    {
+        closeDialog(dialog);
+        return "noteLimit";
     }
 
     let addNote = findLabeledControl(dialog, isAddNoteLabel);
@@ -534,7 +540,20 @@ async function sendInviteWithNote(
     let field = await waitForNoteField(dialog);
     if (field === null)
     {
+        let current = findInviteDialog() ?? dialog;
+        if (readNoteAllowance(current.innerText) === "closed")
+        {
+            closeDialog(current);
+            return "noteLimit";
+        }
         return "missing";
+    }
+
+    let noted = findInviteDialog() ?? dialog;
+    if (readNoteAllowance(noted.innerText) === "closed")
+    {
+        closeDialog(noted);
+        return "noteLimit";
     }
     writeFieldValue(field, noteText);
     await delay(150);
@@ -606,6 +625,10 @@ export async function connectFromCard(
     if (sendOutcome === "limit")
     {
         return { outcome: "limit" };
+    }
+    if (sendOutcome === "noteLimit")
+    {
+        return { outcome: "noteLimit" };
     }
     if (sendOutcome === "email")
     {

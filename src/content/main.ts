@@ -1,5 +1,6 @@
 // -- IMPORTS
 
+import { readLinkedInAccount } from "./account";
 import { connectFromCard } from "./connect-action";
 import { collectSentInvitations } from "./invitations-parser";
 import { countVisibleProfileLinks } from "./search-parser";
@@ -46,6 +47,14 @@ async function handleMessage(message: ExtensionRequest)
             onSentPage: snapshot.onSentPage,
             emptyState: snapshot.emptyState,
             invitationArray: snapshot.invitationArray
+        };
+    }
+    if (message.type === "READ_ACCOUNT")
+    {
+        let account = await readLinkedInAccount();
+        return {
+            ok: true as const,
+            premium: account.premium
         };
     }
     return connectFromCard(message.profileUrl, message.noteText ?? "");

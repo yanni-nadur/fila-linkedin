@@ -30,7 +30,8 @@ function entry(
         queuedOn: sentOn ?? "2026-01-01",
         sentOn: sentOn,
         resolvedOn: null,
-        seenOnSentPage: seenOnSentPage
+        seenOnSentPage: seenOnSentPage,
+        sentWithNote: false
     };
 }
 

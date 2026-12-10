@@ -2,7 +2,7 @@
 
 A Fila LinkedIn ajuda você a pedir conexão no LinkedIn com calma, um pouco por dia, sem ficar caçando gente na busca na hora.
 
-Ela sugere até 5 pessoas por vez. Você lê o nome, abre o perfil se quiser, e aperta **Conectar** só em quem fizer sentido. O convite sai **sem mensagem**. A ferramenta não manda convite sozinha e não guarda a sua senha.
+Ela sugere até 5 pessoas por vez. Você lê o nome, abre o perfil se quiser, e envia o convite só em quem fizer sentido. Dá para mandar **sem nota** ou **com nota**. A nota abre preenchida com o texto que você salvou, e você pode editar antes de cada envio. A ferramenta não manda convite sozinha e não guarda a sua senha.
 
 Tudo fica só no seu computador, na conta do LinkedIn em que você já está logado.
 
@@ -26,7 +26,7 @@ O painel abre do lado da janela do LinkedIn e tem três abas.
 
 Exemplo: a mesa começa com 5. Você conecta 3. Ficam 2. Você aperta **Mais sugestões** e entram até 3 novas, junto com as 2 que já estavam.
 
-**Posições** é onde você escreve o que está procurando: os cargos ou termos, o lugar e se quer só gente de 2º grau (alguém que conhece alguém que você conhece).
+**Filtros** é onde você escreve o que está procurando: os cargos ou termos, se a busca é exata ou aproximada, o lugar e se quer só gente de 2º grau (alguém que conhece alguém que você conhece).
 
 **Pedidos** é o histórico. Dá para ver quem ainda não respondeu, quem aceitou e quem ficou sem resposta.
 
@@ -155,14 +155,14 @@ Em outros navegadores parecidos com o Chrome (Arc, Vivaldi, Opera), o caminho é
 
 1. Abra o LinkedIn e confira se você está logado.
 2. Clique no ícone da Fila LinkedIn. O painel abre ao lado.
-3. Na primeira vez, abra a aba **Posições** e leia as três buscas. Se os termos servirem, deixe como está. Se quiser outra área, apague e escreva os seus. Um termo por linha. A alteração salva sozinha.
+3. Na primeira vez, abra a aba **Filtros** e leia as três buscas. Se os termos servirem, deixe como está. Se quiser outra área, apague e escreva os seus. Um termo por linha. Em cada filtro, escolha busca exata ou aproximada. A alteração salva sozinha.
 4. Volte para **Sugestões** e clique em **Buscar sugestões**.
 5. O LinkedIn vai abrir as buscas sozinho. Espere. Quando terminar, a mesa mostra até 5 pessoas.
 6. Para cada pessoa:
    - **Perfil** abre o LinkedIn dela em uma guia nova, para você ler com calma. Isso não envia convite.
-   - **Conectar** envia o pedido de conexão, sem texto. Depois disso a pessoa sai da mesa e aparece em Pedidos.
+   - **Sem nota** envia o pedido de conexão sem texto. **Com nota** abre a mensagem preenchida para você editar e, se ela tiver mais de 100 caracteres, enviar. No Free são 3 notas por mês; no LinkedIn Premium, ilimitadas. Depois disso a pessoa sai da mesa e aparece em Pedidos.
    - **Pular** tira a pessoa da mesa. Ela não volta.
-7. Entre um **Conectar** e o próximo, espere 15 segundos. O painel mostra a contagem.
+7. Entre um envio e o próximo, espere 15 segundos. O painel mostra a contagem. Avisos do painel somem sozinhos depois de 15 segundos.
 8. Se a mesa ficou com menos de 5 e você ainda pode enviar convite hoje, clique em **Mais sugestões**.
 
 O número do topo (`2/5`, por exemplo) é o limite de convites do dia, não o tamanho da mesa. A mesa continua mostrando 5 opções para você escolher, até esse limite acabar.
@@ -173,13 +173,13 @@ O ritmo começa baixo de propósito, para o LinkedIn não tratar a conta como au
 
 | Quando | Convites por dia | Como eles se repartem | Máximo na semana |
 | --- | --- | --- | --- |
-| Primeira semana (dias 1 a 7) | 5 | 3 da posição 1, 1 da posição 2, 1 da posição 3 | 40 |
+| Primeira semana (dias 1 a 7) | 5 | 3 do filtro 1, 1 do filtro 2, 1 do filtro 3 | 40 |
 | Segunda semana (dias 8 a 14) | 8 | 4, 2 e 2 | 50 |
 | Da terceira semana em diante | 10 | 5, 2 e 3 | 50 |
 
 A mesa mostra 5 pessoas por vez em qualquer fase. O que muda é quantos convites ainda cabem no dia.
 
-Cada posição tem uma lista de termos, um por linha. A ferramenta usa um termo por dia e, no dia seguinte, passa para o próximo da lista.
+Cada filtro tem uma lista de termos, um por linha. A ferramenta usa um termo por dia e, no dia seguinte, passa para o próximo da lista.
 
 ## A aba Pedidos
 
@@ -203,7 +203,7 @@ Duas travas existem para proteger a conta.
 
 Se o LinkedIn mostrar que você atingiu o limite de convites, a fila trava por 7 dias. Na volta, o teto desce um degrau: 10 convites por dia passam a 8, 8 passam a 5. O máximo da semana também desce 10, e não fica abaixo de 25.
 
-Se você já enviou pelo menos 30 convites, o mais antigo tem pelo menos 14 dias, e menos de 1 em cada 4 pessoas aceitou, a fila pausa. Vale ajustar as posições (os termos da busca) antes de aumentar o volume. Pendente não conta como aceite.
+Se você já enviou pelo menos 30 convites, o mais antigo tem pelo menos 14 dias, e menos de 1 em cada 4 pessoas aceitou, a fila pausa. Vale ajustar os filtros (os termos da busca) antes de aumentar o volume. Pendente não conta como aceite.
 
 ## Antes de aumentar o volume
 

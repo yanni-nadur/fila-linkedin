@@ -14,6 +14,10 @@ import { applyNoteTemplate } from "../domain/filters";
 import { getDefaultFilterSettings } from "../domain/filters";
 import { havePositionsChanged } from "../domain/filters";
 import { NOTE_TEMPLATE_LIMIT } from "../domain/filters";
+import { evaluateNoteGuard } from "../domain/note-quota";
+import { FREE_NOTE_MONTHLY_LIMIT } from "../domain/note-quota";
+import { isNoteLongEnough } from "../domain/note-quota";
+import { countNotesSentInMonth } from "../domain/note-quota";
 import type { FilterOption } from "../domain/filters";
 import { getQuotaForDay } from "../domain/quota";
 import { getWeekStartIsoDate } from "../domain/quota";
@@ -28,6 +32,7 @@ import type { AppState } from "../domain/types";
 import type { InviteStatus } from "../domain/types";
 import type { QueueEntry } from "../domain/types";
 import type { QuotaBucket } from "../domain/types";
+import { readLinkedInPremium } from "./account";
 import { FilterForm } from "./FilterForm";
 import { formatRate } from "./format";
 import { getBucketLabel } from "./format";
@@ -45,14 +50,28 @@ type PanelTab = "sugestoes" | "posicoes" | "pedidos";
 
 type PedidoFilter = "todos" | "pendente" | "aceito" | "semResposta";
 
+type NoteDraft = {
+    profileUrl: string;
+    noteText: string;
+};
+
 type SuggestionCardProps = {
     entry: QueueEntry;
     index: number;
     bucketLabel: string;
     canConnect: boolean;
+    canSendWithNote: boolean;
+    canOpenNote: boolean;
     busy: boolean;
-    noteText: string;
-    onConnect: (profileUrl: string) => void;
+    noteEditorOpen: boolean;
+    noteDraftText: string;
+    noteQuotaLabel: string;
+    noteBlockReason: string;
+    onOpenNote: (profileUrl: string) => void;
+    onNoteDraftChange: (noteText: string) => void;
+    onSendWithNote: (profileUrl: string) => void;
+    onCancelNote: () => void;
+    onSendWithoutNote: (profileUrl: string) => void;
     onSkip: (profileUrl: string) => void;
     onOpen: (profileUrl: string) => void;
 };
@@ -74,6 +93,8 @@ type TabButtonProps = {
 };
 
 // -- VARIABLES
+
+const NOTICE_VISIBLE_MS = 15000;
 
 let filterSaveChain: Promise<void> = Promise.resolve();
 
@@ -150,6 +171,25 @@ function matchesPedidoFilter(
         return status === "ignored";
     }
     return status === "sent" || status === "pending";
+}
+
+// ~~
+
+function getNoteQuotaLabel(
+    usedCount: number,
+    premium: boolean | null
+): string
+{
+    if (premium === true)
+    {
+        return "LinkedIn Premium: notas ilimitadas.";
+    }
+    let usedLabel = `Notas com mensagem neste mês: ${usedCount}/${FREE_NOTE_MONTHLY_LIMIT}.`;
+    if (premium === null)
+    {
+        return `${usedLabel} Conferindo se a conta é Premium.`;
+    }
+    return `${usedLabel} No Free são ${FREE_NOTE_MONTHLY_LIMIT}; no Premium, ilimitadas.`;
 }
 
 // ~~
@@ -294,33 +334,106 @@ function SuggestionCard(props: SuggestionCardProps)
                 <span className="badge">{props.bucketLabel}</span>
                 <span className="badge is-muted">{entry.score} pts</span>
             </div>
-            {props.noteText.length > 0
-                ? <p className="detail">{props.noteText}</p>
-                : null}
-            <div className="actions-row">
-                <button
-                    type="button"
-                    className="connect"
-                    disabled={!props.canConnect}
-                    onClick={function ()
-                    {
-                        props.onConnect(entry.profileUrl);
-                    }}
-                >
-                    Conectar
-                </button>
-                <button
-                    type="button"
-                    className="skip"
-                    disabled={props.busy}
-                    onClick={function ()
-                    {
-                        props.onSkip(entry.profileUrl);
-                    }}
-                >
-                    Pular
-                </button>
-            </div>
+            {props.noteEditorOpen
+                ? (
+                    <div className="note-editor">
+                        <label className="field-label" htmlFor={`note-draft-${props.index}`}>
+                            Nota deste convite
+                        </label>
+                        <textarea
+                            id={`note-draft-${props.index}`}
+                            className="note-template"
+                            value={props.noteDraftText}
+                            maxLength={NOTE_TEMPLATE_LIMIT}
+                            rows={5}
+                            disabled={props.busy}
+                            placeholder="A nota abre com o texto salvo. Edite se quiser, e deixe mais de 100 caracteres."
+                            onChange={function (event)
+                            {
+                                props.onNoteDraftChange(event.currentTarget.value);
+                            }}
+                        />
+                        <p className={isNoteLongEnough(props.noteDraftText) ? "footnote note-count" : "footnote note-count is-short"}>
+                            {props.noteDraftText.trim().length}/{NOTE_TEMPLATE_LIMIT}. A nota precisa ter mais de 100 caracteres.
+                        </p>
+                        {props.noteBlockReason.length > 0
+                            ? <p className="footnote note-count is-short">{props.noteBlockReason}</p>
+                            : <p className="footnote">{props.noteQuotaLabel}</p>}
+                        <button
+                            type="button"
+                            className="connect"
+                            disabled={!props.canSendWithNote}
+                            onClick={function ()
+                            {
+                                props.onSendWithNote(entry.profileUrl);
+                            }}
+                        >
+                            Enviar com nota
+                        </button>
+                        <div className="actions-row">
+                            <button
+                                type="button"
+                                className="skip"
+                                disabled={props.busy}
+                                onClick={props.onCancelNote}
+                            >
+                                Cancelar
+                            </button>
+                            <button
+                                type="button"
+                                className="skip"
+                                disabled={props.busy}
+                                onClick={function ()
+                                {
+                                    props.onSkip(entry.profileUrl);
+                                }}
+                            >
+                                Pular
+                            </button>
+                        </div>
+                    </div>
+                )
+                : (
+                    <div className="actions-row">
+                        <button
+                            type="button"
+                            className="connect"
+                            disabled={!props.canConnect}
+                            onClick={function ()
+                            {
+                                props.onSendWithoutNote(entry.profileUrl);
+                            }}
+                        >
+                            Sem nota
+                        </button>
+                        <button
+                            type="button"
+                            className="connect is-note"
+                            disabled={!props.canOpenNote}
+                            onClick={function ()
+                            {
+                                props.onOpenNote(entry.profileUrl);
+                            }}
+                        >
+                            Com nota
+                        </button>
+                    </div>
+                )}
+            {props.noteEditorOpen
+                ? null
+                : (
+                    <button
+                        type="button"
+                        className="skip is-wide"
+                        disabled={props.busy}
+                        onClick={function ()
+                        {
+                            props.onSkip(entry.profileUrl);
+                        }}
+                    >
+                        Pular
+                    </button>
+                )}
         </article>
     );
 }
@@ -378,6 +491,8 @@ export function App()
     const [state, setState] = useState<AppState | null>(null);
     const [filterArray, setFilterArray] = useState<FilterOption[] | null>(null);
     const [noteTemplateText, setNoteTemplateText] = useState<string | null>(null);
+    const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
+    const [accountPremium, setAccountPremium] = useState<boolean | null>(null);
     const [panelTab, setPanelTab] = useState<PanelTab>("sugestoes");
     const [pedidoFilter, setPedidoFilter] = useState<PedidoFilter>("todos");
     const [activityText, setActivityText] = useState("");
@@ -428,6 +543,45 @@ export function App()
             window.clearInterval(timerId);
         };
     }, []);
+
+    useEffect(function ()
+    {
+        let cancelled = false;
+        readLinkedInPremium().then(function (premium)
+        {
+            if (!cancelled)
+            {
+                setAccountPremium(premium);
+            }
+        }).catch(function ()
+        {
+            if (!cancelled)
+            {
+                setAccountPremium(false);
+            }
+        });
+        return function ()
+        {
+            cancelled = true;
+        };
+    }, []);
+
+    useEffect(function ()
+    {
+        if (noticeText.length === 0 && errorText.length === 0)
+        {
+            return;
+        }
+        let timerId = window.setTimeout(function ()
+        {
+            setNoticeText("");
+            setErrorText("");
+        }, NOTICE_VISIBLE_MS);
+        return function ()
+        {
+            window.clearTimeout(timerId);
+        };
+    }, [noticeText, errorText]);
 
     let today = getTodayIsoDate(new Date(nowMs));
     let warmupStartedOn = state?.warmupStartedOn ?? today;
@@ -513,6 +667,10 @@ export function App()
             enabledPositionCount += 1;
         }
     }
+    let noteUsedCount = state === null ? 0 : countNotesSentInMonth(state, today);
+    let noteGuard = evaluateNoteGuard(noteUsedCount, accountPremium !== false);
+    let noteQuotaLabel = getNoteQuotaLabel(noteUsedCount, accountPremium);
+    let noteBlockReason = noteGuard.ok ? "" : noteGuard.reason;
 
     async function runAction(action: () => Promise<void>)
     {
@@ -549,7 +707,7 @@ export function App()
             return writeFilterSettings(nextArray);
         }).catch(function (error: unknown)
         {
-            setErrorText(error instanceof Error ? error.message : "Não salvei as posições.");
+            setErrorText(error instanceof Error ? error.message : "Não salvei os filtros.");
         });
     }
 
@@ -585,21 +743,80 @@ export function App()
         });
     }
 
-    function onConnect(profileUrl: string)
+    function refreshPremium()
+    {
+        readLinkedInPremium().then(function (premium)
+        {
+            setAccountPremium(premium);
+        }).catch(function ()
+        {
+            setAccountPremium(false);
+        });
+    }
+
+    function onOpenNote(profileUrl: string)
     {
         if (noteTemplateText === null || state === null)
         {
             return;
         }
+        if (noteDraft !== null && noteDraft.profileUrl === profileUrl)
+        {
+            return;
+        }
         let entry = state.entryByUrlMap[profileUrl];
         let personName = entry === undefined ? "" : entry.personName;
-        let noteText = applyNoteTemplate(noteTemplateText, personName);
+        setNoteDraft({
+            profileUrl: profileUrl,
+            noteText: applyNoteTemplate(noteTemplateText, personName)
+        });
+        refreshPremium();
+    }
+
+    function onSendWithoutNote(profileUrl: string)
+    {
+        void runAction(async function ()
+        {
+            let result = await connectPerson(profileUrl, new Date(), setActivityText, "");
+            setState(result.state);
+            setActivityText("");
+            setNoticeText(result.noticeText);
+            let entry = result.state.entryByUrlMap[profileUrl];
+            if (entry === undefined || entry.status !== "queued")
+            {
+                setNoteDraft(null);
+            }
+        });
+    }
+
+    function onSendWithNote(profileUrl: string)
+    {
+        if (noteDraft === null || noteDraft.profileUrl !== profileUrl)
+        {
+            return;
+        }
+        let noteText = noteDraft.noteText.trim();
+        if (!isNoteLongEnough(noteText))
+        {
+            setErrorText("A nota precisa ter mais de 100 caracteres.");
+            return;
+        }
+        if (!noteGuard.ok)
+        {
+            setErrorText(noteGuard.reason);
+            return;
+        }
         void runAction(async function ()
         {
             let result = await connectPerson(profileUrl, new Date(), setActivityText, noteText);
             setState(result.state);
             setActivityText("");
             setNoticeText(result.noticeText);
+            let entry = result.state.entryByUrlMap[profileUrl];
+            if (entry === undefined || entry.status !== "queued")
+            {
+                setNoteDraft(null);
+            }
         });
     }
 
@@ -611,6 +828,14 @@ export function App()
             setState(next);
             setActivityText("");
             setNoticeText("Pulado. Não volta para a mesa.");
+            setNoteDraft(function (current)
+            {
+                if (current !== null && current.profileUrl === profileUrl)
+                {
+                    return null;
+                }
+                return current;
+            });
         });
     }
 
@@ -686,7 +911,7 @@ export function App()
                         {pausedForReal
                             ? (
                                 <p className="banner" role="status">
-                                    Aceite abaixo de 25%. Ajuste as posições.
+                                    Aceite abaixo de 25%. Ajuste os filtros.
                                 </p>
                             )
                             : null}
@@ -731,9 +956,9 @@ export function App()
                 <TabButton
                     tab="posicoes"
                     selected={panelTab === "posicoes"}
-                    label="Posições"
+                    label="Filtros"
                     count={enabledPositionCount}
-                    countText={`${enabledPositionCount} ativas`}
+                    countText={`${enabledPositionCount} ativos`}
                     onSelect={setPanelTab}
                 />
                 <TabButton
@@ -761,14 +986,14 @@ export function App()
                             {mesaFull
                                 ? (
                                     <p className="hint">
-                                        {SUGGESTION_WINDOW} sugestões na mesa. Envie ou pule para abrir espaço. Se mudar uma posição, atualizar troca a mesa sem pulá-las.
+                                        {SUGGESTION_WINDOW} sugestões na mesa. Envie ou pule para abrir espaço. Se mudar um filtro, atualizar troca a mesa sem pulá-las.
                                     </p>
                                 )
                                 : null}
                             {positionsChanged && queueArray.length > 0
                                 ? (
                                     <p className="hint">
-                                        As posições mudaram. Atualizar sugestões troca quem está na mesa, sem marcar ninguém como pulado.
+                                        Os filtros mudaram. Atualizar sugestões troca quem está na mesa, sem marcar ninguém como pulado.
                                     </p>
                                 )
                                 : null}
@@ -793,9 +1018,12 @@ export function App()
                             {queueArray.map(function (entry, index)
                             {
                                 let canConnect = !busy && guard.ok && noteTemplateText !== null;
-                                let noteText = noteTemplateText === null
-                                    ? ""
-                                    : applyNoteTemplate(noteTemplateText, entry.personName);
+                                let editorOpen = noteDraft !== null && noteDraft.profileUrl === entry.profileUrl;
+                                let draftText = editorOpen && noteDraft !== null ? noteDraft.noteText : "";
+                                let canSendWithNote = canConnect
+                                    && editorOpen
+                                    && isNoteLongEnough(draftText)
+                                    && noteGuard.ok;
                                 return (
                                     <SuggestionCard
                                         key={entry.profileUrl}
@@ -803,9 +1031,27 @@ export function App()
                                         index={index}
                                         bucketLabel={getBucketLabel(entry.quotaBucket, visibleFilterArray)}
                                         canConnect={canConnect}
+                                        canSendWithNote={canSendWithNote}
+                                        canOpenNote={!busy && noteTemplateText !== null}
                                         busy={busy}
-                                        noteText={noteText}
-                                        onConnect={onConnect}
+                                        noteEditorOpen={editorOpen}
+                                        noteDraftText={draftText}
+                                        noteQuotaLabel={noteQuotaLabel}
+                                        noteBlockReason={noteBlockReason}
+                                        onOpenNote={onOpenNote}
+                                        onNoteDraftChange={function (noteText)
+                                        {
+                                            setNoteDraft({
+                                                profileUrl: entry.profileUrl,
+                                                noteText: noteText
+                                            });
+                                        }}
+                                        onSendWithNote={onSendWithNote}
+                                        onCancelNote={function ()
+                                        {
+                                            setNoteDraft(null);
+                                        }}
+                                        onSendWithoutNote={onSendWithoutNote}
                                         onSkip={onSkip}
                                         onOpen={openProfile}
                                     />
@@ -834,10 +1080,13 @@ export function App()
                             }}
                         />
                         <p className="footnote note-count">
-                            {(noteTemplateText ?? "").length}/{NOTE_TEMPLATE_LIMIT}. Vazio envia sem nota. {"{nome}"} vira o primeiro nome.
+                            {(noteTemplateText ?? "").length}/{NOTE_TEMPLATE_LIMIT}. {"{nome}"} vira o primeiro nome. No envio, a nota abre preenchida e você pode editar. Ela precisa ter mais de 100 caracteres.
+                        </p>
+                        <p className="footnote">
+                            {noteQuotaLabel}
                         </p>
                         <p className="hint positions-lead">
-                            Cota de hoje: {quota.dailyTotal}. A mesa de {SUGGESTION_WINDOW} sai só das posições ativas.
+                            Cota de hoje: {quota.dailyTotal}. A mesa de {SUGGESTION_WINDOW} sai só dos filtros ativos.
                         </p>
                         {filterArray !== null
                             ? (
@@ -848,7 +1097,7 @@ export function App()
                                     onChange={onFilterChange}
                                 />
                             )
-                            : <p className="empty">Carregando posições…</p>}
+                            : <p className="empty">Carregando filtros…</p>}
                     </div>
                 )
                 : null}

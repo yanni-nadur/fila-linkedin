@@ -312,7 +312,8 @@ export function withQueuedCards(
             queuedOn: today,
             sentOn: null,
             resolvedOn: null,
-            seenOnSentPage: false
+            seenOnSentPage: false,
+            sentWithNote: false
         };
         todayQueueUrlArray.push(card.profileUrl);
     }
@@ -358,13 +359,15 @@ export function markSent(
     state: AppState,
     profileUrl: string,
     today: string,
-    nowMs: number
+    nowMs: number,
+    sentWithNote: boolean = false
 ): AppState
 {
     let next = withEntryPatch(state, profileUrl, {
         status: "sent",
         sentOn: today,
-        detailText: null
+        detailText: null,
+        sentWithNote: sentWithNote
     });
     return {
         ...next,

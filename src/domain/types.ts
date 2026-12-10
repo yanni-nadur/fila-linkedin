@@ -43,6 +43,7 @@ export type QueueEntry = {
     sentOn: string | null;
     resolvedOn: string | null;
     seenOnSentPage: boolean;
+    sentWithNote: boolean;
 };
 
 export type AppState = {
@@ -70,4 +71,5 @@ export type ConnectResult =
     | { outcome: "alreadyPending" }
     | { outcome: "limit" }
     | { outcome: "notFound" }
-    | { outcome: "skipped"; reason: string; permanent: boolean };
+    | { outcome: "skipped"; reason: string; permanent: boolean }
+    | { outcome: "noteLimit" };

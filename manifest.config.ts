@@ -5,7 +5,7 @@ export default defineManifest({
     name: "Fila LinkedIn",
     version: "0.1.1",
     minimum_chrome_version: "116",
-    description: "Monta uma fila diária de conexões e deixa um clique humano em cada convite, sem nota.",
+    description: "Monta uma fila diária de conexões e deixa um clique humano em cada convite, com ou sem nota.",
     icons: {
         "16": "icons/icon-16.png",
         "32": "icons/icon-32.png",

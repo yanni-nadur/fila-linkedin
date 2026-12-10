@@ -281,13 +281,13 @@ export function findDiscardReason(
     }
     if (filter.degreeCode === "second" && isThirdDegreeOrMore(card.degreeText))
     {
-        return "Esta posição fica só no 2º grau.";
+        return "Este filtro fica só no 2º grau.";
     }
     if (filter.degreeCode === "third" && isSecondDegree(card.degreeText))
     {
-        return "Esta posição fica só no 3º grau.";
+        return "Este filtro fica só no 3º grau.";
     }
-    if (!matchesFilterKeyword(readCardText(card), filter.keywordText))
+    if (!matchesFilterKeyword(readCardText(card), filter.keywordText, filter.searchMode))
     {
         return "Não combina com o filtro.";
     }

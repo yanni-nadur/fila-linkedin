@@ -20,12 +20,15 @@ export type FilterPlaceCode =
 
 export type DegreeCode = "secondAndThird" | "second" | "third";
 
+export type SearchModeCode = "exact" | "approximate";
+
 export type FilterOption = {
     quotaBucket: QuotaBucket;
     label: string;
     keywordText: string;
     placeCode: FilterPlaceCode;
     degreeCode: DegreeCode;
+    searchMode: SearchModeCode;
     enabled: boolean;
 };
 
@@ -147,6 +150,7 @@ const DEFAULT_FILTER_ARRAY: FilterOption[] = [
         ].join("\n"),
         placeCode: "brazil",
         degreeCode: "secondAndThird",
+        searchMode: "approximate",
         enabled: true
     },
     {
@@ -163,6 +167,7 @@ const DEFAULT_FILTER_ARRAY: FilterOption[] = [
         ].join("\n"),
         placeCode: "outsideBrazil",
         degreeCode: "secondAndThird",
+        searchMode: "approximate",
         enabled: true
     },
     {
@@ -181,6 +186,7 @@ const DEFAULT_FILTER_ARRAY: FilterOption[] = [
         ].join("\n"),
         placeCode: "brazil",
         degreeCode: "second",
+        searchMode: "approximate",
         enabled: true
     }
 ];
@@ -195,6 +201,7 @@ function copyFilter(filter: FilterOption): FilterOption
         keywordText: filter.keywordText,
         placeCode: filter.placeCode,
         degreeCode: filter.degreeCode,
+        searchMode: filter.searchMode,
         enabled: filter.enabled
     };
 }
@@ -290,6 +297,7 @@ export function getPositionSignature(filterArray: FilterOption[]): string
             filter.keywordText.replace(/\r\n/g, "\n").trim(),
             filter.placeCode,
             filter.degreeCode,
+            filter.searchMode,
             filter.enabled ? "1" : "0"
         ].join("\u001f"));
     }
@@ -416,9 +424,33 @@ function keywordMatches(
 
 // ~~
 
+function escapeRegExp(text: string): string
+{
+    return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// ~~
+
+function keywordMatchesExact(
+    foldedCardText: string,
+    keyword: string
+): boolean
+{
+    let phrase = foldText(keyword).replace(/\s+/g, " ").trim();
+    if (phrase.length === 0)
+    {
+        return false;
+    }
+    let source = `(^|[^a-z0-9])${escapeRegExp(phrase)}([^a-z0-9]|$)`;
+    return new RegExp(source, "i").test(foldedCardText);
+}
+
+// ~~
+
 export function matchesFilterKeyword(
     cardText: string,
-    keywordText: string
+    keywordText: string,
+    searchMode: SearchModeCode = "approximate"
 ): boolean
 {
     let keywordArray = parseKeywordArray(keywordText);
@@ -426,10 +458,13 @@ export function matchesFilterKeyword(
     {
         return false;
     }
-    let foldedCardText = foldText(cardText);
+    let foldedCardText = foldText(cardText).replace(/\s+/g, " ");
     for (let keyword of keywordArray)
     {
-        if (keywordMatches(foldedCardText, keyword))
+        let matched = searchMode === "exact"
+            ? keywordMatchesExact(foldedCardText, keyword)
+            : keywordMatches(foldedCardText, keyword);
+        if (matched)
         {
             return true;
         }
@@ -507,6 +542,20 @@ function readPlaceCode(
 
 // ~~
 
+function readSearchMode(
+    value: unknown,
+    fallback: SearchModeCode
+): SearchModeCode
+{
+    if (value === "exact" || value === "approximate")
+    {
+        return value;
+    }
+    return fallback;
+}
+
+// ~~
+
 function normalizeOption(
     value: unknown,
     fallback: FilterOption
@@ -529,6 +578,7 @@ function normalizeOption(
             record.secondDegreeOnly,
             fallback.degreeCode
         ),
+        searchMode: readSearchMode(record.searchMode, fallback.searchMode),
         enabled: typeof record.enabled === "boolean"
             ? record.enabled
             : fallback.enabled

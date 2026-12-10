@@ -20,10 +20,15 @@ export type ParseInvitationsRequest = {
     type: "PARSE_INVITATIONS";
 };
 
+export type ReadAccountRequest = {
+    type: "READ_ACCOUNT";
+};
+
 export type ExtensionRequest =
     | ParseSearchRequest
     | ConnectRequest
-    | ParseInvitationsRequest;
+    | ParseInvitationsRequest
+    | ReadAccountRequest;
 
 export type ParseSearchResponse = {
     ok: true;
@@ -48,6 +53,11 @@ export type ExtensionFailure = {
 
 export type ConnectResponse = ConnectResult;
 
+export type ReadAccountResponse = {
+    ok: true;
+    premium: boolean;
+};
+
 // -- FUNCTIONS
 
 export function isExtensionRequest(value: unknown): value is ExtensionRequest
@@ -59,5 +69,6 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest
     let typeName = value.type;
     return typeName === "PARSE_SEARCH"
         || typeName === "CONNECT"
-        || typeName === "PARSE_INVITATIONS";
+        || typeName === "PARSE_INVITATIONS"
+        || typeName === "READ_ACCOUNT";
 }

@@ -65,6 +65,7 @@ describe("filters", function ()
             keywordText: "Product Designer",
             placeCode: "any",
             degreeCode: "second",
+            searchMode: "approximate",
             enabled: true
         };
         filterArray[1] = {
@@ -182,5 +183,50 @@ describe("filters", function ()
         expect(readStoredNoteTemplate({
             noteTemplateText: "Oi {nome}"
         })).toBe("Oi {nome}");
+    });
+
+    it("keeps an exact phrase and an approximate word set apart", function ()
+    {
+        expect(matchesFilterKeyword("Tech Recruiter | Nubank", "Tech Recruiter", "exact")).toBe(true);
+        expect(matchesFilterKeyword("Recruiter de tecnologia Tech", "Tech Recruiter", "exact")).toBe(false);
+        expect(matchesFilterKeyword("Recruiter de tecnologia Tech", "Tech Recruiter", "approximate")).toBe(true);
+        expect(matchesFilterKeyword("Líder Técnico | Fintech", "Lider Tecnico", "exact")).toBe(true);
+    });
+
+    it("quotes only an exact keyword and remembers the chosen mode", function ()
+    {
+        let filterArray = getDefaultFilterSettings();
+        expect(filterArray[0].searchMode).toBe("approximate");
+        filterArray[0] = {
+            ...filterArray[0],
+            keywordText: "Tech Recruiter",
+            searchMode: "exact",
+            enabled: true
+        };
+        filterArray[1] = {
+            ...filterArray[1],
+            enabled: false
+        };
+        filterArray[2] = {
+            ...filterArray[2],
+            enabled: false
+        };
+        let exactUrl = getSearchPlanForDay(1, filterArray)[0].url;
+        expect(new URL(exactUrl).searchParams.get("keywords")).toBe("\"Tech Recruiter\"");
+        let savedKey = getPositionSignature(getDefaultFilterSettings());
+        expect(havePositionsChanged(savedKey, filterArray)).toBe(true);
+        expect(normalizeFilterSettings({
+            optionArray: [
+                {
+                    searchMode: "exact"
+                }
+            ]
+        })[0].searchMode).toBe("exact");
+        filterArray[0] = {
+            ...filterArray[0],
+            searchMode: "approximate"
+        };
+        let approximateUrl = getSearchPlanForDay(1, filterArray)[0].url;
+        expect(new URL(approximateUrl).searchParams.get("keywords")).toBe("Tech Recruiter");
     });
 });

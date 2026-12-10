@@ -155,6 +155,7 @@ describe("score", function ()
             keywordText: "Product Designer",
             placeCode: "brazil",
             degreeCode: "secondAndThird",
+            searchMode: "approximate",
             enabled: true
         };
         let kept = scoreCard({
@@ -201,6 +202,7 @@ describe("score", function ()
             keywordText: "Desenvolvedor Júnior",
             placeCode: "brazil",
             degreeCode: "secondAndThird",
+            searchMode: "approximate",
             enabled: true
         };
         let scored = scoreCard({
@@ -224,6 +226,7 @@ describe("score", function ()
             keywordText: "Tech Recruiter",
             placeCode: "beloHorizonte",
             degreeCode: "secondAndThird",
+            searchMode: "approximate",
             enabled: true
         };
         let kept = scoreCard({

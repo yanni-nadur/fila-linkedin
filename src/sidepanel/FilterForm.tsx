@@ -3,6 +3,7 @@
 import type { DegreeCode } from "../domain/filters";
 import type { FilterOption } from "../domain/filters";
 import type { FilterPlaceCode } from "../domain/filters";
+import type { SearchModeCode } from "../domain/filters";
 import { PLACE_DEFINITION_ARRAY } from "../domain/filters";
 import type { QuotaBucket } from "../domain/types";
 
@@ -15,10 +16,16 @@ type FilterFormProps = {
     onChange: (filterArray: FilterOption[]) => void;
 };
 
-type FilterPatch = Pick<FilterOption, "label" | "keywordText" | "placeCode" | "degreeCode" | "enabled">;
+type FilterPatch = Pick<FilterOption, "label" | "keywordText" | "placeCode" | "degreeCode" | "searchMode" | "enabled">;
 
 type DegreeChoice = {
     degreeCode: DegreeCode;
+    label: string;
+    detail: string;
+};
+
+type SearchChoice = {
+    searchMode: SearchModeCode;
     label: string;
     detail: string;
 };
@@ -46,6 +53,19 @@ const DEGREE_CHOICE_ARRAY: DegreeChoice[] = [
     }
 ];
 
+const SEARCH_CHOICE_ARRAY: SearchChoice[] = [
+    {
+        searchMode: "exact",
+        label: "Exata",
+        detail: "O termo inteiro, na mesma ordem"
+    },
+    {
+        searchMode: "approximate",
+        label: "Aproximada",
+        detail: "As palavras importantes, em qualquer ordem"
+    }
+];
+
 // -- FUNCTIONS
 
 function replaceFilter(
@@ -62,6 +82,7 @@ function replaceFilter(
         keywordText: patch.keywordText,
         placeCode: patch.placeCode,
         degreeCode: patch.degreeCode,
+        searchMode: patch.searchMode,
         enabled: patch.enabled
     };
     return nextArray;
@@ -75,16 +96,24 @@ export function FilterForm(props: FilterFormProps)
 
     function emit(
         index: number,
-        patch: FilterPatch
+        patch: Partial<FilterPatch>
     )
     {
-        props.onChange(replaceFilter(filterArray, index, patch));
+        let current = filterArray[index];
+        props.onChange(replaceFilter(filterArray, index, {
+            label: patch.label === undefined ? current.label : patch.label,
+            keywordText: patch.keywordText === undefined ? current.keywordText : patch.keywordText,
+            placeCode: patch.placeCode === undefined ? current.placeCode : patch.placeCode,
+            degreeCode: patch.degreeCode === undefined ? current.degreeCode : patch.degreeCode,
+            searchMode: patch.searchMode === undefined ? current.searchMode : patch.searchMode,
+            enabled: patch.enabled === undefined ? current.enabled : patch.enabled
+        }));
     }
 
     return (
-        <section className="filters" aria-label="Posições">
+        <section className="filters" aria-label="Filtros">
             <p className="hint">
-                Três posições, da mais importante para a menos. Só as ativas entram na mesa.
+                Três filtros, do mais importante para o menos. Só os ativos entram na mesa.
             </p>
             <p className="field-help degree-glossary">
                 1º grau já é sua conexão e não entra na busca. 2º grau tem pelo menos uma conexão em comum. 3º grau não tem conexão em comum.
@@ -101,7 +130,7 @@ export function FilterForm(props: FilterFormProps)
                         >
                             <div className="filter-head">
                                 <span className="priority-index" aria-hidden="true">{priorityNumber}</span>
-                                <span className="position-name">Posição {priorityNumber}</span>
+                                <span className="position-name">Filtro {priorityNumber}</span>
                                 <label className="check is-inline">
                                     <input
                                         type="checkbox"
@@ -125,7 +154,7 @@ export function FilterForm(props: FilterFormProps)
                                 Título
                             </label>
                             <p className="field-help" id={`filter-title-help-${index}`}>
-                                Nome só seu, para reconhecer esta posição. Não entra na busca do LinkedIn.
+                                Nome só seu, para reconhecer este filtro. Não entra na busca do LinkedIn.
                             </p>
                             <input
                                 id={`filter-title-${index}`}
@@ -172,12 +201,53 @@ export function FilterForm(props: FilterFormProps)
                                 }}
                             />
                             {todayKeyword !== null && todayKeyword.length > 0
-                                ? <p className="today-keyword">Busca de hoje: {todayKeyword}</p>
+                                ? (
+                                    <p className="today-keyword">
+                                        Busca de hoje, {filter.searchMode === "exact" ? "exata" : "aproximada"}: {todayKeyword}
+                                    </p>
+                                )
                                 : null}
+                            <p className="field-label" id={`filter-search-label-${index}`}>
+                                Busca
+                            </p>
+                            <div
+                                className="degree-options search-mode"
+                                role="radiogroup"
+                                aria-labelledby={`filter-search-label-${index}`}
+                            >
+                                {SEARCH_CHOICE_ARRAY.map(function (choice)
+                                {
+                                    let selected = filter.searchMode === choice.searchMode;
+                                    return (
+                                        <label
+                                            className={selected ? "degree-option is-selected" : "degree-option"}
+                                            key={choice.searchMode}
+                                        >
+                                            <input
+                                                type="radio"
+                                                name={`search-${filter.quotaBucket}`}
+                                                value={choice.searchMode}
+                                                checked={selected}
+                                                disabled={props.disabled}
+                                                onChange={function ()
+                                                {
+                                                    emit(index, {
+                                                        searchMode: choice.searchMode
+                                                    });
+                                                }}
+                                            />
+                                            <span className="degree-copy">
+                                                <strong>{choice.label}</strong>
+                                                <span>{choice.detail}</span>
+                                            </span>
+                                        </label>
+                                    );
+                                })}
+                            </div>
                             <label className="place-field">
                                 <span>Onde</span>
                                 <select
-                                    aria-label={`Onde buscar a posição ${priorityNumber}`}
+                                    aria-label={`Onde buscar o filtro ${priorityNumber}`}
                                     value={filter.placeCode}
                                     disabled={props.disabled}
                                     onChange={function (event)
@@ -248,7 +318,7 @@ export function FilterForm(props: FilterFormProps)
                 })}
             </div>
             <p className="footnote">
-                Salvo na hora. Se uma posição mudar, Atualizar sugestões troca a mesa mesmo com 5 pessoas, sem pulá-las.
+                Salvo na hora. Se um filtro mudar, Atualizar sugestões troca a mesa mesmo com 5 pessoas, sem pulá-las.
             </p>
         </section>
     );
