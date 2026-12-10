@@ -29,8 +29,8 @@ Firefox e Safari não estão no escopo desta versão.
 No terminal:
 
 ```bash
-git clone https://github.com/yanni-nadur/linkedin-rede.git
-cd linkedin-rede
+git clone https://github.com/yanni-nadur/fila-linkedin.git
+cd fila-linkedin
 npm install
 npm run build
 ```
