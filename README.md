@@ -24,9 +24,54 @@ Firefox e Safari não estão no escopo desta versão.
 
 ## Instalar a partir do código
 
-### 1. Clonar e buildar
+### 1. Abrir um terminal
 
-No terminal:
+Você vai digitar os comandos abaixo num terminal (não na barra de endereço do navegador).
+
+**Windows**
+
+1. Pressione `Win` e digite `PowerShell` ou `Terminal`.
+2. Abra **Windows PowerShell** ou **Terminal**.
+3. (Opcional) Vá até a pasta onde quer clonar o projeto, por exemplo:
+   ```powershell
+   cd $HOME\Documents
+   ```
+
+Também dá para abrir pelo Explorador de Arquivos: na pasta desejada, clique com o botão direito → **Abrir no Terminal** (ou *Open in Terminal*).
+
+**macOS**
+
+1. Abra o **Spotlight** com `Cmd + Espaço`.
+2. Digite `Terminal` e pressione Enter.
+3. (Opcional) Vá até a pasta onde quer clonar, por exemplo:
+   ```bash
+   cd ~/Documents
+   ```
+
+No Finder: pasta desejada → clique com o botão direito → **Serviços** → **Nova Terminal na Pasta** (se estiver habilitado), ou arraste a pasta para o ícone do Terminal.
+
+**Linux**
+
+1. Na maioria dos desktops: `Ctrl + Alt + T`.
+2. Ou abra o app **Terminal** pelo menu de aplicativos.
+3. (Opcional) Entre na pasta onde quer clonar:
+   ```bash
+   cd ~/Documents
+   ```
+
+Confirme que `git` e `node` existem antes de seguir:
+
+```bash
+git --version
+node --version
+npm --version
+```
+
+Se algum comando não for encontrado, instale o [Git](https://git-scm.com/downloads) e o [Node.js 18+](https://nodejs.org/) (a instalação LTS do Node já inclui o `npm`).
+
+### 2. Clonar e buildar
+
+No terminal aberto:
 
 ```bash
 git clone https://github.com/yanni-nadur/fila-linkedin.git
@@ -37,39 +82,57 @@ npm run build
 
 Isso gera a pasta `dist/`. É ela que o navegador carrega — não carregue a raiz do repositório.
 
+Para achar o caminho completo da `dist` no Windows (útil na hora de carregar a extensão):
+
+```powershell
+cd fila-linkedin
+Resolve-Path .\dist
+```
+
+No macOS/Linux:
+
+```bash
+cd fila-linkedin
+pwd
+# a pasta dist fica em: $(pwd)/dist
+```
+
 Opcional: `npm test` cobre cota, pontuação do card, parser e a trava de volume.
 
-### 2. Carregar no Google Chrome
+### 3. Carregar no Google Chrome
 
-1. Abra `chrome://extensions`.
+1. Abra uma nova aba e digite `chrome://extensions` na barra de endereço (Enter).
 2. Ative **Modo do desenvolvedor** (canto superior direito).
 3. Clique em **Carregar sem compactação** (ou *Load unpacked*).
-4. Selecione a pasta `dist` do projeto.
+4. Selecione a pasta `dist` do projeto (não a pasta `fila-linkedin` inteira).
 5. Confirme que **Fila LinkedIn** aparece na lista e está ativada.
 6. (Opcional) Fixe o ícone na barra: quebra-cabeça → pin da extensão.
 
-### 3. Carregar no Microsoft Edge
+### 4. Carregar no Microsoft Edge
 
-1. Abra `edge://extensions`.
+1. Abra `edge://extensions` na barra de endereço.
 2. Ative **Modo do desenvolvedor**.
 3. Clique em **Carregar sem compactação**.
 4. Selecione a pasta `dist`.
 5. Abra o LinkedIn e use o ícone da extensão para abrir o painel lateral.
 
-### 4. Carregar no Brave
+### 5. Carregar no Brave
 
-1. Abra `brave://extensions`.
+1. Abra `brave://extensions` na barra de endereço.
 2. Ative **Modo do desenvolvedor**.
 3. **Carregar sem compactação** → pasta `dist`.
 4. Use o ícone da extensão com o LinkedIn aberto.
 
-### 5. Outros Chromium (Arc, Vivaldi, Opera)
+### 6. Outros Chromium (Arc, Vivaldi, Opera)
 
 O caminho é o mesmo: página de extensões do navegador → modo desenvolvedor → carregar pasta `dist` sem compactar. Se o navegador não tiver Side Panel no mesmo formato do Chrome, o painel pode não abrir; prefira Chrome, Edge ou Brave.
 
-### 6. Depois de puxar atualizações do GitHub
+### 7. Depois de puxar atualizações do GitHub
+
+Abra o terminal de novo, entre na pasta do projeto e rode:
 
 ```bash
+cd fila-linkedin
 git pull
 npm install
 npm run build
