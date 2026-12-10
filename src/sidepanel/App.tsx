@@ -42,6 +42,7 @@ import { formatRate } from "./format";
 import { getBucketLabel } from "./format";
 import { getStatusClass } from "./format";
 import { getStatusLabel } from "./format";
+import { delay } from "./linkedin-tab";
 import { buildTodayQueue } from "./session";
 import { connectPerson } from "./session";
 import { loadPanelState } from "./session";
@@ -236,6 +237,38 @@ function getFetchLabel(
         return "Buscar sugestões";
     }
     return "Atualizar sugestões";
+}
+
+// ~~
+
+function isStillQueued(
+    state: AppState,
+    profileUrl: string
+): boolean
+{
+    let entry = state.entryByUrlMap[profileUrl];
+    return entry !== undefined && entry.status === "queued";
+}
+
+// ~~
+
+async function waitForConnectCooldown(
+    lastConnectAt: number | null,
+    signal: AbortSignal,
+    onWait: (secondCount: number) => void
+): Promise<boolean>
+{
+    while (!signal.aborted)
+    {
+        let remainingMs = getCooldownRemainingMs(lastConnectAt, Date.now());
+        if (remainingMs <= 0)
+        {
+            return true;
+        }
+        onWait(Math.ceil(remainingMs / 1000));
+        await delay(Math.min(500, remainingMs));
+    }
+    return false;
 }
 
 // ~~
@@ -518,7 +551,9 @@ export function App()
     const [errorText, setErrorText] = useState("");
     const [busy, setBusy] = useState(false);
     const [searching, setSearching] = useState(false);
+    const [autoSending, setAutoSending] = useState(false);
     const searchAbortRef = useRef<AbortController | null>(null);
+    const autoSendAbortRef = useRef<AbortController | null>(null);
     const [nowMs, setNowMs] = useState(function ()
     {
         return Date.now();
@@ -638,13 +673,20 @@ export function App()
         && sentWeekCount < quota.weeklyCap
         && !locked
         && !pausedForReal;
+    let canAutoSend = state !== null
+        && queueArray.length > 0
+        && sentTodayCount < quota.dailyTotal
+        && sentWeekCount < quota.weeklyCap
+        && !locked
+        && !pausedForReal;
     let hasStatus = activityText.length > 0
         || noticeText.length > 0
         || errorText.length > 0
         || (state !== null && !guard.ok)
         || cooldownMs > 0
         || locked
-        || pausedForReal;
+        || pausedForReal
+        || autoSending;
     let todayKeywordByBucket: Record<QuotaBucket, string | null> = {};
     for (let filter of visibleFilterArray)
     {
@@ -814,6 +856,15 @@ export function App()
         }
     }
 
+    function onStopAutoSend()
+    {
+        let controller = autoSendAbortRef.current;
+        if (controller !== null)
+        {
+            controller.abort();
+        }
+    }
+
     function refreshPremium()
     {
         readLinkedInPremium().then(function (premium)
@@ -856,6 +907,134 @@ export function App()
             if (entry === undefined || entry.status !== "queued")
             {
                 setNoteDraft(null);
+            }
+        });
+    }
+
+    function onSendAllWithoutNote()
+    {
+        if (state === null || !canAutoSend)
+        {
+            return;
+        }
+        let startState = state;
+        let controller = new AbortController();
+        autoSendAbortRef.current = controller;
+        void runAction(async function ()
+        {
+            setAutoSending(true);
+            setNoteDraft(null);
+            let workingState = startState;
+            let clearedCount = 0;
+            let stopText = "";
+            try
+            {
+                while (!controller.signal.aborted)
+                {
+                    let activeArray = getActiveQueueArray(
+                        workingState,
+                        getTodayIsoDate(new Date())
+                    );
+                    if (activeArray.length === 0)
+                    {
+                        stopText = clearedCount === 0
+                            ? "Ninguém na mesa para enviar."
+                            : `Envio automático concluído. ${clearedCount} da mesa processados.`;
+                        break;
+                    }
+
+                    let ready = await waitForConnectCooldown(
+                        workingState.lastConnectAt,
+                        controller.signal,
+                        function (secondCount)
+                        {
+                            setActivityText(
+                                `Envio automático: aguardando ${secondCount}s antes do próximo…`
+                            );
+                        }
+                    );
+                    if (!ready)
+                    {
+                        stopText = `Envio interrompido. ${clearedCount} da mesa processados.`;
+                        break;
+                    }
+
+                    let entry = activeArray[0];
+                    let result = await connectPerson(
+                        entry.profileUrl,
+                        new Date(),
+                        setActivityText,
+                        ""
+                    );
+                    workingState = result.state;
+                    setState(result.state);
+
+                    if (controller.signal.aborted)
+                    {
+                        stopText = `Envio interrompido. ${clearedCount} da mesa processados.`;
+                        break;
+                    }
+
+                    if (isStillQueued(workingState, entry.profileUrl))
+                    {
+                        stopText = result.noticeText;
+                        break;
+                    }
+
+                    clearedCount += 1;
+                    let sendToday = getTodayIsoDate(new Date());
+                    let sendDayNumber = getWarmupDayNumber(
+                        workingState.warmupStartedOn ?? sendToday,
+                        sendToday
+                    );
+                    let sendQuota = getQuotaForDay(sendDayNumber, workingState.capStepDown);
+                    let sendWeekStart = getWeekStartIsoDate(
+                        workingState.warmupStartedOn ?? sendToday,
+                        sendToday
+                    );
+
+                    if (isLimitLockActive(workingState.limitLockedUntil, sendToday))
+                    {
+                        stopText = result.noticeText;
+                        break;
+                    }
+                    if (countSentOnDate(workingState, sendToday) >= sendQuota.dailyTotal)
+                    {
+                        stopText = `Cota de hoje fechada. ${clearedCount} da mesa processados.`;
+                        break;
+                    }
+                    if (countSentSince(workingState, sendWeekStart, sendToday) >= sendQuota.weeklyCap)
+                    {
+                        stopText = `Teto da semana atingido. ${clearedCount} da mesa processados.`;
+                        break;
+                    }
+                    if (workingState.acceptancePaused)
+                    {
+                        stopText = result.noticeText.length > 0
+                            ? result.noticeText
+                            : `Fila pausada. ${clearedCount} da mesa processados.`;
+                        break;
+                    }
+                }
+
+                if (controller.signal.aborted && stopText.length === 0)
+                {
+                    stopText = `Envio interrompido. ${clearedCount} da mesa processados.`;
+                }
+                if (stopText.length === 0)
+                {
+                    stopText = `Envio automático concluído. ${clearedCount} da mesa processados.`;
+                }
+                setActivityText("");
+                setNoticeText(stopText);
+            }
+            finally
+            {
+                setAutoSending(false);
+                if (autoSendAbortRef.current === controller)
+                {
+                    autoSendAbortRef.current = null;
+                }
             }
         });
     }
@@ -1056,20 +1235,44 @@ export function App()
                                         Interromper busca
                                     </button>
                                 )
-                                : (
+                                : null}
+                            {autoSending
+                                ? (
                                     <button
-                                        className={busy ? "primary is-busy" : "primary"}
+                                        className="secondary stop-search"
                                         type="button"
-                                        onClick={onBuild}
-                                        disabled={busy || state === null || filterArray === null || !canFetchMore}
+                                        onClick={onStopAutoSend}
                                     >
-                                        {getFetchLabel(queueArray.length, busy)}
+                                        Interromper envio
                                     </button>
-                                )}
+                                )
+                                : null}
+                            {!searching && !autoSending
+                                ? (
+                                    <div className="bar-actions">
+                                        <button
+                                            className={busy ? "primary is-busy" : "primary"}
+                                            type="button"
+                                            onClick={onBuild}
+                                            disabled={busy || state === null || filterArray === null || !canFetchMore}
+                                        >
+                                            {getFetchLabel(queueArray.length, busy)}
+                                        </button>
+                                        <button
+                                            className="secondary"
+                                            type="button"
+                                            onClick={onSendAllWithoutNote}
+                                            disabled={busy || !canAutoSend}
+                                        >
+                                            Enviar todos sem nota
+                                        </button>
+                                    </div>
+                                )
+                                : null}
                             {mesaFull
                                 ? (
                                     <p className="hint">
-                                        {SUGGESTION_WINDOW} sugestões na mesa. Envie ou pule para abrir espaço. Se mudar um filtro, atualizar troca a mesa sem pulá-las.
+                                        {SUGGESTION_WINDOW} sugestões na mesa. Envie, use o envio automático ou pule para abrir espaço. Se mudar um filtro, atualizar troca a mesa sem pulá-las.
                                     </p>
                                 )
                                 : null}
@@ -1087,7 +1290,7 @@ export function App()
                                 <strong>{queueArray.length}/{SUGGESTION_WINDOW}</strong>
                             </div>
                             <p>
-                                Enviados hoje {sentTodayCount}/{quota.dailyTotal}. Quem recebe convite sai daqui e vai para Pedidos.
+                                Enviados hoje {sentTodayCount}/{quota.dailyTotal}. Quem recebe convite sai daqui e vai para Pedidos. O envio automático percorre a mesa sem nota, com 15s entre pedidos.
                             </p>
                         </section>
 

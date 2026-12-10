@@ -2,7 +2,7 @@
 
 A Fila LinkedIn ajuda você a pedir conexão no LinkedIn com calma, um pouco por dia, sem ficar caçando gente na busca na hora.
 
-Ela sugere até 5 pessoas por vez. Você lê o nome, abre o perfil se quiser, e envia o convite só em quem fizer sentido. Dá para mandar **sem nota** ou **com nota**. A nota abre preenchida com o texto que você salvou, e você pode editar antes de cada envio. A ferramenta não manda convite sozinha e não guarda a sua senha.
+Ela sugere até 5 pessoas por vez. Você lê o nome, abre o perfil se quiser, e envia o convite só em quem fizer sentido. Dá para mandar **sem nota** ou **com nota**. A nota abre preenchida com o texto que você salvou, e você pode editar antes de cada envio. Também dá para **enviar todos da mesa sem nota** de uma vez, com 15 segundos entre cada pedido. A ferramenta não guarda a sua senha.
 
 Tudo fica só no seu computador, na conta do LinkedIn em que você já está logado.
 
@@ -162,8 +162,9 @@ Em outros navegadores parecidos com o Chrome (Arc, Vivaldi, Opera), o caminho é
    - **Perfil** abre o LinkedIn dela em uma guia nova, para você ler com calma. Isso não envia convite.
    - **Envio sem nota** envia o pedido de conexão sem texto. **Envio com nota** abre a mensagem preenchida para você editar e, se ela tiver mais de 100 caracteres, enviar. No Free são 3 notas por mês; no LinkedIn Premium, ilimitadas. Depois disso a pessoa sai da mesa e aparece em Pedidos.
    - **Pular** tira a pessoa da mesa. Ela não volta.
-7. Entre um envio e o próximo, espere 15 segundos. O painel mostra a contagem. Avisos do painel somem sozinhos depois de 15 segundos.
-8. Se a mesa ficou com menos de 5 e você ainda pode enviar convite hoje, clique em **Mais sugestões**.
+7. Se quiser esvaziar a mesa sem escolher um a um, use **Enviar todos sem nota**. A fila percorre quem está na mesa agora, espera 15 segundos entre cada pedido e para se a cota do dia acabar, o LinkedIn travar ou você clicar em **Interromper envio**. Não busca gente nova sozinha e não manda nota.
+8. Entre um envio manual e o próximo, espere 15 segundos. O painel mostra a contagem. Avisos do painel somem sozinhos depois de 15 segundos.
+9. Se a mesa ficou com menos de 5 e você ainda pode enviar convite hoje, clique em **Mais sugestões**.
 
 O número do topo (`2/5`, por exemplo) é o limite de convites do dia, não o tamanho da mesa. A mesa continua mostrando 5 opções para você escolher, até esse limite acabar.
 
@@ -228,8 +229,8 @@ Depois abra a página de extensões do navegador e clique em **Atualizar** no ca
 
 - A senha do LinkedIn não é pedida nem guardada pela extensão. Ela usa a sessão que você já abriu.
 - Não existe um servidor nosso recebendo nomes, perfis ou convites.
-- Cada convite depende do seu clique em **Envio sem nota** ou **Envio com nota**.
-- O convite sai sem nota. A extensão não escreve mensagem por você.
+- Cada convite sai do seu clique em **Envio sem nota**, **Envio com nota** ou **Enviar todos sem nota**.
+- No envio automático, o convite sai sem nota. A extensão não inventa mensagem por você.
 
 Use com bom senso e dentro das regras do LinkedIn. Este é um projeto pessoal.
 
