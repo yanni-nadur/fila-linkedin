@@ -10,7 +10,10 @@ import { countSentSince } from "../domain/guards";
 import { evaluateSendGuard } from "../domain/guards";
 import { getCooldownRemainingMs } from "../domain/guards";
 import { isLimitLockActive } from "../domain/guards";
+import { applyNoteTemplate } from "../domain/filters";
 import { getDefaultFilterSettings } from "../domain/filters";
+import { havePositionsChanged } from "../domain/filters";
+import { NOTE_TEMPLATE_LIMIT } from "../domain/filters";
 import type { FilterOption } from "../domain/filters";
 import { getQuotaForDay } from "../domain/quota";
 import { getWeekStartIsoDate } from "../domain/quota";
@@ -18,7 +21,9 @@ import { getOpenSuggestionCount } from "../domain/queue";
 import { SUGGESTION_WINDOW } from "../domain/queue";
 import { getSearchPlanForDay } from "../domain/searches";
 import { readFilterSettings } from "../storage/filters";
+import { readNoteTemplate } from "../storage/filters";
 import { writeFilterSettings } from "../storage/filters";
+import { writeNoteTemplate } from "../storage/filters";
 import type { AppState } from "../domain/types";
 import type { InviteStatus } from "../domain/types";
 import type { QueueEntry } from "../domain/types";
@@ -46,6 +51,7 @@ type SuggestionCardProps = {
     bucketLabel: string;
     canConnect: boolean;
     busy: boolean;
+    noteText: string;
     onConnect: (profileUrl: string) => void;
     onSkip: (profileUrl: string) => void;
     onOpen: (profileUrl: string) => void;
@@ -56,6 +62,15 @@ type PedidoCardProps = {
     index: number;
     bucketLabel: string;
     onOpen: (profileUrl: string) => void;
+};
+
+type TabButtonProps = {
+    tab: PanelTab;
+    selected: boolean;
+    label: string;
+    count: number;
+    countText: string;
+    onSelect: (tab: PanelTab) => void;
 };
 
 // -- VARIABLES
@@ -162,7 +177,65 @@ function getFetchLabel(
     {
         return "Buscar sugestões";
     }
-    return "Mais sugestões";
+    return "Atualizar sugestões";
+}
+
+// ~~
+
+function TabGlyph(props: { tab: PanelTab })
+{
+    if (props.tab === "sugestoes")
+    {
+        return (
+            <svg className="tab-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="6" cy="5" r="2.1" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M2.2 13.2c.5-2.2 2-3.4 3.8-3.4s3.3 1.2 3.8 3.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <circle cx="11.2" cy="5.4" r="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M10.2 9.2c1.5.2 2.6 1.1 3.2 2.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+        );
+    }
+    if (props.tab === "posicoes")
+    {
+        return (
+            <svg className="tab-glyph" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <circle cx="6" cy="4.5" r="1.5" fill="currentColor" />
+                <circle cx="10" cy="8" r="1.5" fill="currentColor" />
+                <circle cx="7" cy="11.5" r="1.5" fill="currentColor" />
+            </svg>
+        );
+    }
+    return (
+        <svg className="tab-glyph" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M3 8.2 6.2 11.4 13 4.2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+    );
+}
+
+// ~~
+
+function TabButton(props: TabButtonProps)
+{
+    return (
+        <button
+            type="button"
+            role="tab"
+            id={`tab-${props.tab}`}
+            aria-selected={props.selected}
+            aria-controls={`panel-${props.tab}`}
+            aria-label={`${props.label}, ${props.countText}`}
+            className={props.selected ? "tab is-active" : "tab"}
+            onClick={function ()
+            {
+                props.onSelect(props.tab);
+            }}
+        >
+            <TabGlyph tab={props.tab} />
+            <span className="tab-label">{props.label}</span>
+            <span className="tab-count" title={props.countText}>{props.count}</span>
+        </button>
+    );
 }
 
 // ~~
@@ -221,6 +294,9 @@ function SuggestionCard(props: SuggestionCardProps)
                 <span className="badge">{props.bucketLabel}</span>
                 <span className="badge is-muted">{entry.score} pts</span>
             </div>
+            {props.noteText.length > 0
+                ? <p className="detail">{props.noteText}</p>
+                : null}
             <div className="actions-row">
                 <button
                     type="button"
@@ -301,6 +377,7 @@ export function App()
 {
     const [state, setState] = useState<AppState | null>(null);
     const [filterArray, setFilterArray] = useState<FilterOption[] | null>(null);
+    const [noteTemplateText, setNoteTemplateText] = useState<string | null>(null);
     const [panelTab, setPanelTab] = useState<PanelTab>("sugestoes");
     const [pedidoFilter, setPedidoFilter] = useState<PedidoFilter>("todos");
     const [activityText, setActivityText] = useState("");
@@ -317,13 +394,15 @@ export function App()
         let cancelled = false;
         Promise.all([
             loadPanelState(new Date()),
-            readFilterSettings()
+            readFilterSettings(),
+            readNoteTemplate()
         ]).then(function (result)
         {
             if (!cancelled)
             {
                 setState(result[0]);
                 setFilterArray(result[1]);
+                setNoteTemplateText(result[2]);
             }
         }).catch(function (error: unknown)
         {
@@ -378,7 +457,10 @@ export function App()
         sentTodayCount,
         quota.dailyTotal
     );
-    let canFetchMore = openSlotCount > 0
+    let positionsChanged = state !== null
+        && havePositionsChanged(state.suggestionFilterKey, visibleFilterArray);
+    let canFetchMore = (openSlotCount > 0 || positionsChanged)
+        && sentTodayCount < quota.dailyTotal
         && sentWeekCount < quota.weeklyCap
         && !locked
         && !pausedForReal;
@@ -421,7 +503,16 @@ export function App()
         return matchesPedidoFilter(entry.status, pedidoFilter);
     });
     let mesaFull = queueArray.length >= SUGGESTION_WINDOW
-        && sentTodayCount < quota.dailyTotal;
+        && sentTodayCount < quota.dailyTotal
+        && !positionsChanged;
+    let enabledPositionCount = 0;
+    for (let filter of visibleFilterArray)
+    {
+        if (filter.enabled)
+        {
+            enabledPositionCount += 1;
+        }
+    }
 
     async function runAction(action: () => Promise<void>)
     {
@@ -462,6 +553,21 @@ export function App()
         });
     }
 
+    function onNoteChange(nextNote: string)
+    {
+        setNoteTemplateText(nextNote);
+        filterSaveChain = filterSaveChain.catch(function ()
+        {
+            return undefined;
+        }).then(function ()
+        {
+            return writeNoteTemplate(nextNote);
+        }).catch(function (error: unknown)
+        {
+            setErrorText(error instanceof Error ? error.message : "Não salvei a nota.");
+        });
+    }
+
     function onBuild()
     {
         if (filterArray === null)
@@ -481,9 +587,16 @@ export function App()
 
     function onConnect(profileUrl: string)
     {
+        if (noteTemplateText === null || state === null)
+        {
+            return;
+        }
+        let entry = state.entryByUrlMap[profileUrl];
+        let personName = entry === undefined ? "" : entry.personName;
+        let noteText = applyNoteTemplate(noteTemplateText, personName);
         void runAction(async function ()
         {
-            let result = await connectPerson(profileUrl, new Date(), setActivityText);
+            let result = await connectPerson(profileUrl, new Date(), setActivityText, noteText);
             setState(result.state);
             setActivityText("");
             setNoticeText(result.noticeText);
@@ -607,77 +720,68 @@ export function App()
                 : null}
 
             <div className="tab-row" role="tablist" aria-label="Áreas do painel">
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={panelTab === "sugestoes"}
-                    className={panelTab === "sugestoes" ? "tab is-active" : "tab"}
-                    onClick={function ()
-                    {
-                        setPanelTab("sugestoes");
-                    }}
-                >
-                    Sugestões
-                    <span>{queueArray.length}</span>
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={panelTab === "posicoes"}
-                    className={panelTab === "posicoes" ? "tab is-active" : "tab"}
-                    onClick={function ()
-                    {
-                        setPanelTab("posicoes");
-                    }}
-                >
-                    Posições
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={panelTab === "pedidos"}
-                    className={panelTab === "pedidos" ? "tab is-active" : "tab"}
-                    onClick={function ()
-                    {
-                        setPanelTab("pedidos");
-                    }}
-                >
-                    Pedidos
-                    <span>{sentArray.length}</span>
-                </button>
+                <TabButton
+                    tab="sugestoes"
+                    selected={panelTab === "sugestoes"}
+                    label="Sugestões"
+                    count={queueArray.length}
+                    countText={`${queueArray.length} na mesa`}
+                    onSelect={setPanelTab}
+                />
+                <TabButton
+                    tab="posicoes"
+                    selected={panelTab === "posicoes"}
+                    label="Posições"
+                    count={enabledPositionCount}
+                    countText={`${enabledPositionCount} ativas`}
+                    onSelect={setPanelTab}
+                />
+                <TabButton
+                    tab="pedidos"
+                    selected={panelTab === "pedidos"}
+                    label="Pedidos"
+                    count={sentArray.length}
+                    countText={`${sentArray.length} enviados`}
+                    onSelect={setPanelTab}
+                />
             </div>
 
             {panelTab === "sugestoes"
                 ? (
-                    <>
+                    <div id="panel-sugestoes" role="tabpanel" aria-labelledby="tab-sugestoes">
+                        <div className="suggestion-bar">
+                            <button
+                                className={busy ? "primary is-busy" : "primary"}
+                                type="button"
+                                onClick={onBuild}
+                                disabled={busy || state === null || filterArray === null || !canFetchMore}
+                            >
+                                {getFetchLabel(queueArray.length, busy)}
+                            </button>
+                            {mesaFull
+                                ? (
+                                    <p className="hint">
+                                        {SUGGESTION_WINDOW} sugestões na mesa. Envie ou pule para abrir espaço. Se mudar uma posição, atualizar troca a mesa sem pulá-las.
+                                    </p>
+                                )
+                                : null}
+                            {positionsChanged && queueArray.length > 0
+                                ? (
+                                    <p className="hint">
+                                        As posições mudaram. Atualizar sugestões troca quem está na mesa, sem marcar ninguém como pulado.
+                                    </p>
+                                )
+                                : null}
+                        </div>
                         <section className="mesa" aria-label="Mesa de sugestões">
                             <div className="mesa-copy">
                                 <span>Na mesa</span>
                                 <strong>{queueArray.length}/{SUGGESTION_WINDOW}</strong>
                             </div>
                             <p>
-                                Enviados hoje {sentTodayCount}/{quota.dailyTotal}. Quem recebe convite sai daqui e vai para Pedidos. Mais sugestões completa a mesa de novo, até a cota fechar.
+                                Enviados hoje {sentTodayCount}/{quota.dailyTotal}. Quem recebe convite sai daqui e vai para Pedidos.
                             </p>
                         </section>
-                        {canFetchMore
-                            ? (
-                                <button
-                                    className={busy ? "primary is-busy" : "primary"}
-                                    type="button"
-                                    onClick={onBuild}
-                                    disabled={busy || state === null || filterArray === null}
-                                >
-                                    {getFetchLabel(queueArray.length, busy)}
-                                </button>
-                            )
-                            : null}
-                        {mesaFull
-                            ? (
-                                <p className="hint">
-                                    {SUGGESTION_WINDOW} sugestões na mesa. Envie ou pule para abrir espaço.
-                                </p>
-                            )
-                            : null}
 
                         <section className="queue" aria-label="Sugestões">
                             {state === null
@@ -688,7 +792,10 @@ export function App()
                                 : null}
                             {queueArray.map(function (entry, index)
                             {
-                                let canConnect = !busy && guard.ok;
+                                let canConnect = !busy && guard.ok && noteTemplateText !== null;
+                                let noteText = noteTemplateText === null
+                                    ? ""
+                                    : applyNoteTemplate(noteTemplateText, entry.personName);
                                 return (
                                     <SuggestionCard
                                         key={entry.profileUrl}
@@ -697,6 +804,7 @@ export function App()
                                         bucketLabel={getBucketLabel(entry.quotaBucket, visibleFilterArray)}
                                         canConnect={canConnect}
                                         busy={busy}
+                                        noteText={noteText}
                                         onConnect={onConnect}
                                         onSkip={onSkip}
                                         onOpen={openProfile}
@@ -704,15 +812,32 @@ export function App()
                                 );
                             })}
                         </section>
-                    </>
+                    </div>
                 )
                 : null}
 
             {panelTab === "posicoes"
                 ? (
-                    <>
+                    <div id="panel-posicoes" role="tabpanel" aria-labelledby="tab-posicoes">
+                        <label className="field-label" htmlFor="note-template">Nota</label>
+                        <textarea
+                            id="note-template"
+                            className="note-template"
+                            value={noteTemplateText ?? ""}
+                            maxLength={NOTE_TEMPLATE_LIMIT}
+                            rows={3}
+                            disabled={busy || noteTemplateText === null}
+                            placeholder="Oi {nome}, vi seu trabalho e queria conectar."
+                            onChange={function (event)
+                            {
+                                onNoteChange(event.currentTarget.value);
+                            }}
+                        />
+                        <p className="footnote note-count">
+                            {(noteTemplateText ?? "").length}/{NOTE_TEMPLATE_LIMIT}. Vazio envia sem nota. {"{nome}"} vira o primeiro nome.
+                        </p>
                         <p className="hint positions-lead">
-                            Cota de hoje: {quota.recruiterBr} {getBucketLabel("recruiterBr", visibleFilterArray)}, {quota.recruiterAbroad} {getBucketLabel("recruiterAbroad", visibleFilterArray)} e {quota.techLeader} {getBucketLabel("techLeader", visibleFilterArray)}. A mesa mostra {SUGGESTION_WINDOW} pessoas por vez.
+                            Cota de hoje: {quota.dailyTotal}. A mesa de {SUGGESTION_WINDOW} sai só das posições ativas.
                         </p>
                         {filterArray !== null
                             ? (
@@ -724,13 +849,19 @@ export function App()
                                 />
                             )
                             : <p className="empty">Carregando posições…</p>}
-                    </>
+                    </div>
                 )
                 : null}
 
             {panelTab === "pedidos"
                 ? (
-                    <section className="queue" aria-label="Pedidos de conexão">
+                    <section
+                        className="queue"
+                        id="panel-pedidos"
+                        role="tabpanel"
+                        aria-labelledby="tab-pedidos"
+                        aria-label="Pedidos de conexão"
+                    >
                         <div className="queue-head">
                             <h2>Pedidos</h2>
                             <span className="queue-count">
