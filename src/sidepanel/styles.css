@@ -677,6 +677,12 @@ body {
     margin: 0 0 16px;
 }
 
+.filter-actions {
+    display: grid;
+    gap: 8px;
+    margin-top: 12px;
+}
+
 .hint {
     margin: 0 0 10px;
     color: var(--muted);

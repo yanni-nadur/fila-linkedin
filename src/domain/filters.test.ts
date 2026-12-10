@@ -1,15 +1,19 @@
 // -- IMPORTS
 
 import { describe, expect, it } from "vitest";
+import { addFilter } from "./filters";
 import { applyNoteTemplate } from "./filters";
+import { canAddFilter } from "./filters";
 import { getDefaultFilterSettings } from "./filters";
 import { getPositionSignature } from "./filters";
 import { havePositionsChanged } from "./filters";
 import { matchesFilterKeyword } from "./filters";
+import { MAX_FILTER_COUNT } from "./filters";
 import { normalizeFilterSettings } from "./filters";
 import { normalizeNoteTemplate } from "./filters";
 import { parseKeywordArray } from "./filters";
 import { readStoredNoteTemplate } from "./filters";
+import { removeFilter } from "./filters";
 import { getSearchPlanForDay } from "./searches";
 
 // -- STATEMENTS
@@ -31,8 +35,11 @@ describe("filters", function ()
         expect(matchesFilterKeyword("Technical Recruiter LATAM", "Tech Recruiter")).toBe(false);
     });
 
-    it("keeps priority order when storage is incomplete or swapped", function ()
+    it("starts with one filter and keeps stored filters without padding", function ()
     {
+        let defaults = getDefaultFilterSettings();
+        expect(defaults).toHaveLength(1);
+        expect(defaults[0].quotaBucket).toBe("filter1");
         let normalized = normalizeFilterSettings({
             optionArray: [
                 {
@@ -44,23 +51,20 @@ describe("filters", function ()
                 }
             ]
         });
-        let defaults = getDefaultFilterSettings();
-        expect(normalized).toHaveLength(3);
-        expect(normalized[0].quotaBucket).toBe("recruiterBr");
+        expect(normalized).toHaveLength(1);
+        expect(normalized[0].quotaBucket).toBe("filter3");
         expect(normalized[0].label).toBe("Design");
         expect(normalized[0].keywordText).toBe("Product Designer");
         expect(normalized[0].placeCode).toBe("any");
         expect(normalized[0].degreeCode).toBe("second");
         expect(normalized[0].enabled).toBe(true);
-        expect(normalized[1].label).toBe(defaults[1].label);
-        expect(normalized[2].quotaBucket).toBe("techLeader");
     });
 
     it("searches only the filters that have terms", function ()
     {
-        let filterArray = getDefaultFilterSettings();
+        let filterArray = addFilter(getDefaultFilterSettings());
         filterArray[0] = {
-            quotaBucket: "recruiterBr",
+            ...filterArray[0],
             label: "Design",
             keywordText: "Product Designer",
             placeCode: "any",
@@ -72,32 +76,26 @@ describe("filters", function ()
             ...filterArray[1],
             keywordText: "\n  "
         };
-        filterArray[2] = {
-            ...filterArray[2],
-            keywordText: ""
-        };
         let today = getSearchPlanForDay(1, filterArray);
         let tomorrow = getSearchPlanForDay(4, filterArray);
         expect(today).toHaveLength(1);
-        expect(today[0].quotaBucket).toBe("recruiterBr");
+        expect(today[0].quotaBucket).toBe("filter1");
         expect(today[0].label).toBe("Product Designer");
         expect(today[0].url).not.toContain("geoUrn");
         expect(getSearchPlanForDay(1, getDefaultFilterSettings()).map(function (search)
         {
             return search.label;
         })).toEqual([
-            "Tech Recruiter",
-            "Technical Recruiter LATAM",
-            "CTO"
+            "Tech Recruiter"
         ]);
         expect(today[0].url).toContain("%5B%22S%22%5D");
         expect(today[0].url).not.toContain("%22O%22");
         expect(tomorrow[0].url).toBe(today[0].url);
     });
 
-    it("skips a disabled position and searches the chosen city", function ()
+    it("skips a disabled filter and searches the chosen city", function ()
     {
-        let filterArray = getDefaultFilterSettings();
+        let filterArray = addFilter(getDefaultFilterSettings());
         filterArray[0] = {
             ...filterArray[0],
             placeCode: "saoPaulo",
@@ -107,13 +105,9 @@ describe("filters", function ()
             ...filterArray[1],
             enabled: false
         };
-        filterArray[2] = {
-            ...filterArray[2],
-            enabled: false
-        };
         let today = getSearchPlanForDay(1, filterArray);
         expect(today).toHaveLength(1);
-        expect(today[0].quotaBucket).toBe("recruiterBr");
+        expect(today[0].quotaBucket).toBe("filter1");
         expect(today[0].url).toContain("104746682");
         expect(normalizeFilterSettings({
             optionArray: [
@@ -141,20 +135,31 @@ describe("filters", function ()
             keywordText: "Tech Recruiter",
             enabled: true
         };
-        thirdOnly[1] = {
-            ...thirdOnly[1],
-            enabled: false
-        };
-        thirdOnly[2] = {
-            ...thirdOnly[2],
-            enabled: false
-        };
         let thirdUrl = getSearchPlanForDay(1, thirdOnly)[0].url;
         expect(thirdUrl).toContain("%5B%22O%22%5D");
         expect(thirdUrl).not.toContain("%22S%22");
     });
 
-    it("treats a position change as different from the saved mesa", function ()
+    it("adds and removes filters up to the cap", function ()
+    {
+        let filterArray = getDefaultFilterSettings();
+        expect(canAddFilter(filterArray)).toBe(true);
+        filterArray = addFilter(filterArray);
+        expect(filterArray).toHaveLength(2);
+        expect(filterArray[1].quotaBucket).toBe("filter2");
+        while (canAddFilter(filterArray))
+        {
+            filterArray = addFilter(filterArray);
+        }
+        expect(filterArray).toHaveLength(MAX_FILTER_COUNT);
+        expect(canAddFilter(filterArray)).toBe(false);
+        expect(addFilter(filterArray)).toHaveLength(MAX_FILTER_COUNT);
+        filterArray = removeFilter(filterArray, 0);
+        expect(filterArray).toHaveLength(MAX_FILTER_COUNT - 1);
+        expect(removeFilter(getDefaultFilterSettings(), 0)).toHaveLength(1);
+    });
+
+    it("treats a filter change as different from the saved mesa", function ()
     {
         let filterArray = getDefaultFilterSettings();
         let savedKey = getPositionSignature(filterArray);
@@ -202,14 +207,6 @@ describe("filters", function ()
             keywordText: "Tech Recruiter",
             searchMode: "exact",
             enabled: true
-        };
-        filterArray[1] = {
-            ...filterArray[1],
-            enabled: false
-        };
-        filterArray[2] = {
-            ...filterArray[2],
-            enabled: false
         };
         let exactUrl = getSearchPlanForDay(1, filterArray)[0].url;
         expect(new URL(exactUrl).searchParams.get("keywords")).toBe("\"Tech Recruiter\"");

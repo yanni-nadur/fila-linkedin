@@ -37,6 +37,7 @@ import { getOpenSuggestionCount } from "../domain/queue";
 import { getWindowTargetByBucket } from "../domain/queue";
 import { selectForQuota } from "../domain/queue";
 import { selectTopCards } from "../domain/queue";
+import { SUGGESTION_WINDOW } from "../domain/queue";
 import { getSearchPlanForDay } from "../domain/searches";
 import { withSearchPage } from "../domain/searches";
 import type { BucketedCard } from "../domain/types";
@@ -165,7 +166,7 @@ export async function buildTodayQueue(
     {
         return {
             state: state,
-            noticeText: "A mesa já tem 5 sugestões. Envie ou pule alguém para abrir espaço, ou mude um filtro para atualizar."
+            noticeText: `A mesa já tem ${SUGGESTION_WINDOW} sugestões. Envie ou pule alguém para abrir espaço, ou mude um filtro para atualizar.`
         };
     }
 
@@ -265,7 +266,7 @@ export async function buildTodayQueue(
                 : selectForQuota(
                     bucketedArray,
                     getOpenByBucket(
-                        getWindowTargetByBucket(quota, filterArray),
+                        getWindowTargetByBucket(filterArray),
                         countQueuedByBucket(working, today)
                     ),
                     blockedUrlSet,

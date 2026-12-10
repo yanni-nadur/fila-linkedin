@@ -188,18 +188,22 @@ export function getBlockedUrlSet(state: AppState): Set<string>
 
 export function getRemainingByBucket(
     state: AppState,
-    quota: DailyQuota,
+    quotaByBucket: Record<string, number>,
     today: string
-): Record<QueueEntry["quotaBucket"], number>
+): Record<string, number>
 {
-    let used = {
-        recruiterBr: 0,
-        recruiterAbroad: 0,
-        techLeader: 0
-    };
+    let used: Record<string, number> = {};
+    for (let quotaBucket of Object.keys(quotaByBucket))
+    {
+        used[quotaBucket] = 0;
+    }
 
     for (let entry of Object.values(state.entryByUrlMap))
     {
+        if (quotaByBucket[entry.quotaBucket] === undefined)
+        {
+            continue;
+        }
         if (entry.sentOn === today)
         {
             used[entry.quotaBucket] += 1;
@@ -211,11 +215,12 @@ export function getRemainingByBucket(
         }
     }
 
-    return {
-        recruiterBr: Math.max(0, quota.recruiterBr - used.recruiterBr),
-        recruiterAbroad: Math.max(0, quota.recruiterAbroad - used.recruiterAbroad),
-        techLeader: Math.max(0, quota.techLeader - used.techLeader)
-    };
+    let remaining: Record<string, number> = {};
+    for (let quotaBucket of Object.keys(quotaByBucket))
+    {
+        remaining[quotaBucket] = Math.max(0, quotaByBucket[quotaBucket] - used[quotaBucket]);
+    }
+    return remaining;
 }
 
 // ~~
@@ -241,18 +246,15 @@ export function countQueuedOnDate(
 export function countQueuedByBucket(
     state: AppState,
     today: string
-): Record<QueueEntry["quotaBucket"], number>
+): Record<string, number>
 {
-    let countByBucket = {
-        recruiterBr: 0,
-        recruiterAbroad: 0,
-        techLeader: 0
-    };
+    let countByBucket: Record<string, number> = {};
     for (let entry of Object.values(state.entryByUrlMap))
     {
         if (entry.status === "queued" && entry.queuedOn === today)
         {
-            countByBucket[entry.quotaBucket] += 1;
+            let current = countByBucket[entry.quotaBucket] ?? 0;
+            countByBucket[entry.quotaBucket] = current + 1;
         }
     }
     return countByBucket;

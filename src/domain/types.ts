@@ -1,6 +1,6 @@
 // -- TYPES
 
-export type QuotaBucket = "recruiterBr" | "recruiterAbroad" | "techLeader";
+export type QuotaBucket = string;
 
 export type InviteStatus =
     | "queued"

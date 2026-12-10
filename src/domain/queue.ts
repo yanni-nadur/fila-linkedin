@@ -2,7 +2,6 @@
 
 import { getFilterForBucket } from "./filters";
 import type { FilterOption } from "./filters";
-import type { DailyQuota } from "./quota";
 import { scoreCard } from "./score";
 import type { BucketedCard } from "./types";
 import type { QuotaBucket } from "./types";
@@ -14,9 +13,21 @@ export type RemainingQuota = Record<QuotaBucket, number>;
 
 // -- CONSTANTS
 
-export const SUGGESTION_WINDOW = 5;
+export const SUGGESTION_WINDOW = 6;
 
 // -- FUNCTIONS
+
+function emptyQuota(filterArray: FilterOption[]): RemainingQuota
+{
+    let quota: RemainingQuota = {};
+    for (let filter of filterArray)
+    {
+        quota[filter.quotaBucket] = 0;
+    }
+    return quota;
+}
+
+// ~~
 
 function collectScoredCards(
     cardArray: BucketedCard[],
@@ -63,11 +74,11 @@ export function selectForQuota(
 {
     let scoredArray = collectScoredCards(cardArray, blockedUrlSet, filterArray);
     let pickedArray: ScoredCard[] = [];
-    let countByBucket: RemainingQuota = {
-        recruiterBr: 0,
-        recruiterAbroad: 0,
-        techLeader: 0
-    };
+    let countByBucket: RemainingQuota = {};
+    for (let quotaBucket of Object.keys(remainingByBucket))
+    {
+        countByBucket[quotaBucket] = 0;
+    }
     let pickedUrlSet = new Set<string>();
 
     for (let scored of scoredArray)
@@ -77,13 +88,15 @@ export function selectForQuota(
             continue;
         }
         let bucket = scored.quotaBucket;
-        if (countByBucket[bucket] >= remainingByBucket[bucket])
+        let remaining = remainingByBucket[bucket] ?? 0;
+        let used = countByBucket[bucket] ?? 0;
+        if (used >= remaining)
         {
             continue;
         }
         pickedArray.push(scored);
         pickedUrlSet.add(scored.profileUrl);
-        countByBucket[bucket] += 1;
+        countByBucket[bucket] = used + 1;
     }
 
     return pickedArray;
@@ -144,87 +157,34 @@ export function getOpenSuggestionCount(
 
 // ~~
 
-function enabledWeight(
-    filterArray: FilterOption[],
-    quotaBucket: QuotaBucket,
-    weight: number
-): number
+export function getWindowTargetByBucket(filterArray: FilterOption[]): RemainingQuota
 {
-    let filter = getFilterForBucket(filterArray, quotaBucket);
-    if (filter === null || !filter.enabled)
+    let target = emptyQuota(filterArray);
+    let enabledArray: FilterOption[] = [];
+    for (let filter of filterArray)
     {
-        return 0;
+        if (filter.enabled)
+        {
+            enabledArray.push(filter);
+        }
     }
-    return weight;
-}
-
-// ~~
-
-export function getWindowTargetByBucket(
-    quota: DailyQuota,
-    filterArray: FilterOption[]
-): RemainingQuota
-{
-    let weightArray = [
-        enabledWeight(filterArray, "recruiterBr", quota.recruiterBr),
-        enabledWeight(filterArray, "recruiterAbroad", quota.recruiterAbroad),
-        enabledWeight(filterArray, "techLeader", quota.techLeader)
-    ];
-    let enabledWeightSum = weightArray[0] + weightArray[1] + weightArray[2];
-    if (enabledWeightSum <= 0)
+    if (enabledArray.length === 0)
     {
-        return {
-            recruiterBr: 0,
-            recruiterAbroad: 0,
-            techLeader: 0
-        };
+        return target;
     }
 
-    let baseArray = [0, 0, 0];
-    let fractionArray = [0, 0, 0];
-    let usedCount = 0;
-    for (let index = 0; index < weightArray.length; index += 1)
+    let baseShare = Math.floor(SUGGESTION_WINDOW / enabledArray.length);
+    let leftoverCount = SUGGESTION_WINDOW - (baseShare * enabledArray.length);
+    for (let index = 0; index < enabledArray.length; index += 1)
     {
-        let exact = (weightArray[index] / enabledWeightSum) * SUGGESTION_WINDOW;
-        let base = Math.floor(exact);
-        baseArray[index] = base;
-        fractionArray[index] = exact - base;
-        usedCount += base;
+        let share = baseShare;
+        if (index < leftoverCount)
+        {
+            share += 1;
+        }
+        target[enabledArray[index].quotaBucket] = share;
     }
-
-    let leftCount = SUGGESTION_WINDOW - usedCount;
-    let orderArray = [0, 1, 2];
-    orderArray.sort(function (leftIndex, rightIndex)
-    {
-        if (weightArray[leftIndex] === 0 && weightArray[rightIndex] !== 0)
-        {
-            return 1;
-        }
-        if (weightArray[rightIndex] === 0 && weightArray[leftIndex] !== 0)
-        {
-            return -1;
-        }
-        let fractionGap = fractionArray[rightIndex] - fractionArray[leftIndex];
-        if (fractionGap !== 0)
-        {
-            return fractionGap;
-        }
-        return leftIndex - rightIndex;
-    });
-    for (let index = 0; index < leftCount; index += 1)
-    {
-        if (weightArray[orderArray[index]] === 0)
-        {
-            continue;
-        }
-        baseArray[orderArray[index]] += 1;
-    }
-
-    return {
-        recruiterBr: baseArray[0],
-        recruiterAbroad: baseArray[1],
-        techLeader: baseArray[2]
-    };
+    return target;
 }
 
 // ~~
@@ -234,11 +194,15 @@ export function getOpenByBucket(
     queuedByBucket: RemainingQuota
 ): RemainingQuota
 {
-    return {
-        recruiterBr: Math.max(0, targetByBucket.recruiterBr - queuedByBucket.recruiterBr),
-        recruiterAbroad: Math.max(0, targetByBucket.recruiterAbroad - queuedByBucket.recruiterAbroad),
-        techLeader: Math.max(0, targetByBucket.techLeader - queuedByBucket.techLeader)
-    };
+    let openByBucket: RemainingQuota = {};
+    for (let quotaBucket of Object.keys(targetByBucket))
+    {
+        openByBucket[quotaBucket] = Math.max(
+            0,
+            (targetByBucket[quotaBucket] ?? 0) - (queuedByBucket[quotaBucket] ?? 0)
+        );
+    }
+    return openByBucket;
 }
 
 // ~~

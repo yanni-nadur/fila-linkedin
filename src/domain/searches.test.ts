@@ -1,6 +1,7 @@
 // -- IMPORTS
 
 import { describe, expect, it } from "vitest";
+import { addFilter } from "./filters";
 import { getDefaultFilterSettings } from "./filters";
 import { getSearchPlanForDay } from "./searches";
 import { withSearchPage } from "./searches";
@@ -11,7 +12,7 @@ describe("searches", function ()
 {
     it("picks one page per quota and rotates the next day", function ()
     {
-        let filters = getDefaultFilterSettings();
+        let filters = addFilter(addFilter(getDefaultFilterSettings()));
         let today = getSearchPlanForDay(1, filters);
         let tomorrow = getSearchPlanForDay(2, filters);
         expect(today).toHaveLength(3);
@@ -19,9 +20,9 @@ describe("searches", function ()
         {
             return search.quotaBucket;
         })).toEqual([
-            "recruiterBr",
-            "recruiterAbroad",
-            "techLeader"
+            "filter1",
+            "filter2",
+            "filter3"
         ]);
         expect(new Set(today.map(function (search)
         {

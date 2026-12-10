@@ -3,33 +3,40 @@
 import { describe, expect, it } from "vitest";
 import fixtureHtml from "../fixtures/search-card.html?raw";
 import { parseSearchCards } from "../content/search-parser";
+import { addFilter } from "./filters";
 import { getDefaultFilterSettings } from "./filters";
-import { getFilterForBucket } from "./filters";
 import type { FilterOption } from "./filters";
 import { isSaoPauloCapitalLocation } from "./score";
 import { isSaoPauloNearbyLocation } from "./score";
 import { scoreCard } from "./score";
-import type { QuotaBucket } from "./types";
+
+// -- TYPES
+
+type ScoreFilterKind = "recruiterBr" | "recruiterAbroad" | "techLeader";
 
 // -- FUNCTIONS
 
-function filterFor(quotaBucket: QuotaBucket): FilterOption
+function filterFor(kind: ScoreFilterKind): FilterOption
 {
-    let filter = getFilterForBucket(getDefaultFilterSettings(), quotaBucket);
-    if (filter === null)
+    if (kind === "recruiterAbroad")
     {
-        throw new Error("Filtro ausente.");
+        return addFilter(getDefaultFilterSettings())[1];
     }
-    return filter;
+    if (kind === "techLeader")
+    {
+        return addFilter(addFilter(getDefaultFilterSettings()))[2];
+    }
+    return getDefaultFilterSettings()[0];
 }
 
 // ~~
 
 function scoreFixture(
     slug: string,
-    quotaBucket: QuotaBucket
+    kind: ScoreFilterKind
 )
 {
+    let filter = filterFor(kind);
     let host = document.createElement("div");
     host.innerHTML = fixtureHtml;
     let cardArray = parseSearchCards(host, "https://www.linkedin.com/search/results/people/?keywords=test&geoUrn=%5B%22106057199%22%5D");
@@ -43,8 +50,8 @@ function scoreFixture(
     }
     return scoreCard({
         ...parsed,
-        quotaBucket: quotaBucket
-    }, filterFor(quotaBucket));
+        quotaBucket: filter.quotaBucket
+    }, filter);
 }
 
 // -- STATEMENTS
@@ -84,7 +91,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
-            quotaBucket: "techLeader"
+            quotaBucket: filterFor("techLeader").quotaBucket
         }, filterFor("techLeader"));
         expect(ic.discardReason).toMatch(/filtro/i);
     });
@@ -103,7 +110,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
-            quotaBucket: "techLeader"
+            quotaBucket: filterFor("techLeader").quotaBucket
         }, filterFor("techLeader"));
         expect(scored.discardReason).toBeNull();
         expect(scored.score).toBeGreaterThanOrEqual(5);
@@ -130,7 +137,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, filterFor("recruiterBr"));
         let nearby = scoreCard({
             profileUrl: "https://www.linkedin.com/in/sp-nearby",
@@ -140,7 +147,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, filterFor("recruiterBr"));
         expect(capital.discardReason).toBeNull();
         expect(nearby.discardReason).toBeNull();
@@ -150,7 +157,7 @@ describe("score", function ()
     it("follows a custom filter for another area", function ()
     {
         let designerFilter: FilterOption = {
-            quotaBucket: "recruiterBr",
+            quotaBucket: filterFor("recruiterBr").quotaBucket,
             label: "Product design",
             keywordText: "Product Designer",
             placeCode: "brazil",
@@ -166,7 +173,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?keywords=Product%20Designer&geoUrn=%5B%22106057199%22%5D",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, designerFilter);
         let recruiter = scoreCard({
             profileUrl: "https://www.linkedin.com/in/tech-recruiter",
@@ -176,7 +183,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?keywords=Product%20Designer&geoUrn=%5B%22106057199%22%5D",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, designerFilter);
         let abroad = scoreCard({
             profileUrl: "https://www.linkedin.com/in/lisbon-design",
@@ -186,7 +193,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?keywords=Product%20Designer",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, designerFilter);
         expect(kept.discardReason).toBeNull();
         expect(kept.score).toBeGreaterThanOrEqual(5);
@@ -197,7 +204,7 @@ describe("score", function ()
     it("keeps a junior when the filter itself asks for that profile", function ()
     {
         let juniorFilter: FilterOption = {
-            quotaBucket: "techLeader",
+            quotaBucket: filterFor("techLeader").quotaBucket,
             label: "Júnior",
             keywordText: "Desenvolvedor Júnior",
             placeCode: "brazil",
@@ -213,7 +220,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
-            quotaBucket: "techLeader"
+            quotaBucket: filterFor("techLeader").quotaBucket
         }, juniorFilter);
         expect(scored.discardReason).toBeNull();
     });
@@ -221,7 +228,7 @@ describe("score", function ()
     it("keeps only the chosen city", function ()
     {
         let cityFilter: FilterOption = {
-            quotaBucket: "recruiterBr",
+            quotaBucket: filterFor("recruiterBr").quotaBucket,
             label: "Belo Horizonte",
             keywordText: "Tech Recruiter",
             placeCode: "beloHorizonte",
@@ -237,7 +244,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, cityFilter);
         let otherCity = scoreCard({
             profileUrl: "https://www.linkedin.com/in/sp-recruiter",
@@ -247,7 +254,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, cityFilter);
         let neighbor = scoreCard({
             profileUrl: "https://www.linkedin.com/in/contagem",
@@ -257,7 +264,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, cityFilter);
         expect(kept.discardReason).toBeNull();
         expect(otherCity.discardReason).toMatch(/cidade/i);
@@ -275,7 +282,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, saoPauloFilter);
         let osasco = scoreCard({
             profileUrl: "https://www.linkedin.com/in/osasco",
@@ -285,7 +292,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, saoPauloFilter);
         let niteroiFilter: FilterOption = {
             ...cityFilter,
@@ -299,7 +306,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, niteroiFilter);
         let niteroi = scoreCard({
             profileUrl: "https://www.linkedin.com/in/niteroi",
@@ -309,7 +316,7 @@ describe("score", function ()
             degreeText: "2º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/",
-            quotaBucket: "recruiterBr"
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         }, niteroiFilter);
         expect(capital.discardReason).toBeNull();
         expect(osasco.discardReason).toMatch(/cidade/i);
@@ -328,7 +335,7 @@ describe("score", function ()
             degreeText: "3º",
             insightText: "",
             searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
-            quotaBucket: "recruiterBr" as const
+            quotaBucket: filterFor("recruiterBr").quotaBucket
         };
         expect(scoreCard(person, {
             ...base,

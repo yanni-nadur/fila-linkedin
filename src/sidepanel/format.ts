@@ -22,15 +22,23 @@ export function getBucketLabel(
             }
         }
     }
-    if (quotaBucket === "recruiterBr")
+    if (quotaBucket === "recruiterBr" || quotaBucket === "filter1")
     {
-        return "Prioridade 1";
+        return "Filtro 1";
     }
-    if (quotaBucket === "recruiterAbroad")
+    if (quotaBucket === "recruiterAbroad" || quotaBucket === "filter2")
     {
-        return "Prioridade 2";
+        return "Filtro 2";
     }
-    return "Prioridade 3";
+    if (quotaBucket === "techLeader" || quotaBucket === "filter3")
+    {
+        return "Filtro 3";
+    }
+    if (quotaBucket.indexOf("filter") === 0)
+    {
+        return `Filtro ${quotaBucket.slice("filter".length)}`;
+    }
+    return "Filtro";
 }
 
 // ~~

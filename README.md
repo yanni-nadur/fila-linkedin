@@ -160,7 +160,7 @@ Em outros navegadores parecidos com o Chrome (Arc, Vivaldi, Opera), o caminho é
 5. O LinkedIn vai abrir as buscas sozinho. Espere. Quando terminar, a mesa mostra até 5 pessoas.
 6. Para cada pessoa:
    - **Perfil** abre o LinkedIn dela em uma guia nova, para você ler com calma. Isso não envia convite.
-   - **Sem nota** envia o pedido de conexão sem texto. **Com nota** abre a mensagem preenchida para você editar e, se ela tiver mais de 100 caracteres, enviar. No Free são 3 notas por mês; no LinkedIn Premium, ilimitadas. Depois disso a pessoa sai da mesa e aparece em Pedidos.
+   - **Envio sem nota** envia o pedido de conexão sem texto. **Envio com nota** abre a mensagem preenchida para você editar e, se ela tiver mais de 100 caracteres, enviar. No Free são 3 notas por mês; no LinkedIn Premium, ilimitadas. Depois disso a pessoa sai da mesa e aparece em Pedidos.
    - **Pular** tira a pessoa da mesa. Ela não volta.
 7. Entre um envio e o próximo, espere 15 segundos. O painel mostra a contagem. Avisos do painel somem sozinhos depois de 15 segundos.
 8. Se a mesa ficou com menos de 5 e você ainda pode enviar convite hoje, clique em **Mais sugestões**.
@@ -228,7 +228,7 @@ Depois abra a página de extensões do navegador e clique em **Atualizar** no ca
 
 - A senha do LinkedIn não é pedida nem guardada pela extensão. Ela usa a sessão que você já abriu.
 - Não existe um servidor nosso recebendo nomes, perfis ou convites.
-- Cada convite depende do seu clique em **Conectar**.
+- Cada convite depende do seu clique em **Envio sem nota** ou **Envio com nota**.
 - O convite sai sem nota. A extensão não escreve mensagem por você.
 
 Use com bom senso e dentro das regras do LinkedIn. Este é um projeto pessoal.

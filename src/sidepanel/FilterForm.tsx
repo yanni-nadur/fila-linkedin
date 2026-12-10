@@ -4,7 +4,10 @@ import type { DegreeCode } from "../domain/filters";
 import type { FilterOption } from "../domain/filters";
 import type { FilterPlaceCode } from "../domain/filters";
 import type { SearchModeCode } from "../domain/filters";
+import { MAX_FILTER_COUNT } from "../domain/filters";
 import { PLACE_DEFINITION_ARRAY } from "../domain/filters";
+import { canAddFilter } from "../domain/filters";
+import { SUGGESTION_WINDOW } from "../domain/queue";
 import type { QuotaBucket } from "../domain/types";
 
 // -- TYPES
@@ -14,6 +17,9 @@ type FilterFormProps = {
     todayKeywordByBucket: Record<QuotaBucket, string | null>;
     disabled: boolean;
     onChange: (filterArray: FilterOption[]) => void;
+    onAdd: () => void;
+    onRemove: (index: number) => void;
+    onSave: () => void;
 };
 
 type FilterPatch = Pick<FilterOption, "label" | "keywordText" | "placeCode" | "degreeCode" | "searchMode" | "enabled">;
@@ -90,9 +96,46 @@ function replaceFilter(
 
 // ~~
 
+function countEnabled(filterArray: FilterOption[]): number
+{
+    let count = 0;
+    for (let filter of filterArray)
+    {
+        if (filter.enabled)
+        {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+// ~~
+
+function shareForIndex(
+    enabledCount: number,
+    enabledIndex: number
+): number
+{
+    if (enabledCount <= 0)
+    {
+        return 0;
+    }
+    let baseShare = Math.floor(SUGGESTION_WINDOW / enabledCount);
+    let leftoverCount = SUGGESTION_WINDOW - (baseShare * enabledCount);
+    if (enabledIndex < leftoverCount)
+    {
+        return baseShare + 1;
+    }
+    return baseShare;
+}
+
+// ~~
+
 export function FilterForm(props: FilterFormProps)
 {
     let filterArray = props.filterArray;
+    let enabledCount = countEnabled(filterArray);
+    let enabledIndex = 0;
 
     function emit(
         index: number,
@@ -113,7 +156,7 @@ export function FilterForm(props: FilterFormProps)
     return (
         <section className="filters" aria-label="Filtros">
             <p className="hint">
-                Três filtros, do mais importante para o menos. Só os ativos entram na mesa.
+                Comece com 1 filtro e adicione até {MAX_FILTER_COUNT}. A mesa de {SUGGESTION_WINDOW} divide igualmente entre os ativos.
             </p>
             <p className="field-help degree-glossary">
                 1º grau já é sua conexão e não entra na busca. 2º grau tem pelo menos uma conexão em comum. 3º grau não tem conexão em comum.
@@ -122,7 +165,13 @@ export function FilterForm(props: FilterFormProps)
                 {filterArray.map(function (filter, index)
                 {
                     let priorityNumber = index + 1;
-                    let todayKeyword = props.todayKeywordByBucket[filter.quotaBucket];
+                    let todayKeyword = props.todayKeywordByBucket[filter.quotaBucket] ?? null;
+                    let shareCount = 0;
+                    if (filter.enabled)
+                    {
+                        shareCount = shareForIndex(enabledCount, enabledIndex);
+                        enabledIndex += 1;
+                    }
                     return (
                         <article
                             className={filter.enabled ? "filter-card" : "filter-card is-off"}
@@ -139,17 +188,20 @@ export function FilterForm(props: FilterFormProps)
                                         onChange={function (event)
                                         {
                                             emit(index, {
-                                                label: filter.label,
-                                                keywordText: filter.keywordText,
-                                                placeCode: filter.placeCode,
-                                                degreeCode: filter.degreeCode,
                                                 enabled: event.currentTarget.checked
                                             });
                                         }}
                                     />
-                                    Ativa
+                                    Ativo
                                 </label>
                             </div>
+                            {filter.enabled
+                                ? (
+                                    <p className="today-keyword">
+                                        Na mesa: {shareCount} de {SUGGESTION_WINDOW}
+                                    </p>
+                                )
+                                : null}
                             <label className="field-label" htmlFor={`filter-title-${index}`}>
                                 Título
                             </label>
@@ -167,11 +219,7 @@ export function FilterForm(props: FilterFormProps)
                                 onChange={function (event)
                                 {
                                     emit(index, {
-                                        label: event.currentTarget.value,
-                                        keywordText: filter.keywordText,
-                                        placeCode: filter.placeCode,
-                                        degreeCode: filter.degreeCode,
-                                        enabled: filter.enabled
+                                        label: event.currentTarget.value
                                     });
                                 }}
                             />
@@ -192,11 +240,7 @@ export function FilterForm(props: FilterFormProps)
                                 onChange={function (event)
                                 {
                                     emit(index, {
-                                        label: filter.label,
-                                        keywordText: event.currentTarget.value,
-                                        placeCode: filter.placeCode,
-                                        degreeCode: filter.degreeCode,
-                                        enabled: filter.enabled
+                                        keywordText: event.currentTarget.value
                                     });
                                 }}
                             />
@@ -252,13 +296,8 @@ export function FilterForm(props: FilterFormProps)
                                     disabled={props.disabled}
                                     onChange={function (event)
                                     {
-                                        let placeCode = event.currentTarget.value as FilterPlaceCode;
                                         emit(index, {
-                                            label: filter.label,
-                                            keywordText: filter.keywordText,
-                                            placeCode: placeCode,
-                                            degreeCode: filter.degreeCode,
-                                            enabled: filter.enabled
+                                            placeCode: event.currentTarget.value as FilterPlaceCode
                                         });
                                     }}
                                 >
@@ -297,11 +336,7 @@ export function FilterForm(props: FilterFormProps)
                                                 onChange={function ()
                                                 {
                                                     emit(index, {
-                                                        label: filter.label,
-                                                        keywordText: filter.keywordText,
-                                                        placeCode: filter.placeCode,
-                                                        degreeCode: choice.degreeCode,
-                                                        enabled: filter.enabled
+                                                        degreeCode: choice.degreeCode
                                                     });
                                                 }}
                                             />
@@ -313,12 +348,45 @@ export function FilterForm(props: FilterFormProps)
                                     );
                                 })}
                             </div>
+                            {filterArray.length > 1
+                                ? (
+                                    <button
+                                        type="button"
+                                        className="skip is-wide"
+                                        disabled={props.disabled}
+                                        onClick={function ()
+                                        {
+                                            props.onRemove(index);
+                                        }}
+                                    >
+                                        Remover filtro
+                                    </button>
+                                )
+                                : null}
                         </article>
                     );
                 })}
             </div>
+            <div className="filter-actions">
+                <button
+                    type="button"
+                    className="secondary"
+                    disabled={props.disabled || !canAddFilter(filterArray)}
+                    onClick={props.onAdd}
+                >
+                    Adicionar filtro
+                </button>
+                <button
+                    type="button"
+                    className="primary"
+                    disabled={props.disabled}
+                    onClick={props.onSave}
+                >
+                    Salvar filtros
+                </button>
+            </div>
             <p className="footnote">
-                Salvo na hora. Se um filtro mudar, Atualizar sugestões troca a mesa mesmo com 5 pessoas, sem pulá-las.
+                Salvo na hora. Com {enabledCount || 1} filtro{enabledCount === 1 ? "" : "s"} ativo{enabledCount === 1 ? "" : "s"}, cada um leva {enabledCount > 0 ? shareForIndex(enabledCount, 0) : 0} lugar{shareForIndex(enabledCount || 1, 0) === 1 ? "" : "es"} na mesa de {SUGGESTION_WINDOW}.
             </p>
         </section>
     );

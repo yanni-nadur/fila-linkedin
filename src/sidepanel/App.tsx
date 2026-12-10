@@ -10,10 +10,12 @@ import { countSentSince } from "../domain/guards";
 import { evaluateSendGuard } from "../domain/guards";
 import { getCooldownRemainingMs } from "../domain/guards";
 import { isLimitLockActive } from "../domain/guards";
+import { addFilter } from "../domain/filters";
 import { applyNoteTemplate } from "../domain/filters";
 import { getDefaultFilterSettings } from "../domain/filters";
 import { havePositionsChanged } from "../domain/filters";
 import { NOTE_TEMPLATE_LIMIT } from "../domain/filters";
+import { removeFilter } from "../domain/filters";
 import { evaluateNoteGuard } from "../domain/note-quota";
 import { FREE_NOTE_MONTHLY_LIMIT } from "../domain/note-quota";
 import { isNoteLongEnough } from "../domain/note-quota";
@@ -368,7 +370,7 @@ function SuggestionCard(props: SuggestionCardProps)
                                 props.onSendWithNote(entry.profileUrl);
                             }}
                         >
-                            Enviar com nota
+                            Envio com nota
                         </button>
                         <div className="actions-row">
                             <button
@@ -404,7 +406,7 @@ function SuggestionCard(props: SuggestionCardProps)
                                 props.onSendWithoutNote(entry.profileUrl);
                             }}
                         >
-                            Sem nota
+                            Envio sem nota
                         </button>
                         <button
                             type="button"
@@ -415,7 +417,7 @@ function SuggestionCard(props: SuggestionCardProps)
                                 props.onOpenNote(entry.profileUrl);
                             }}
                         >
-                            Com nota
+                            Envio com nota
                         </button>
                     </div>
                 )}
@@ -625,11 +627,11 @@ export function App()
         || cooldownMs > 0
         || locked
         || pausedForReal;
-    let todayKeywordByBucket: Record<QuotaBucket, string | null> = {
-        recruiterBr: null,
-        recruiterAbroad: null,
-        techLeader: null
-    };
+    let todayKeywordByBucket: Record<QuotaBucket, string | null> = {};
+    for (let filter of visibleFilterArray)
+    {
+        todayKeywordByBucket[filter.quotaBucket] = null;
+    }
     for (let search of searchArray)
     {
         todayKeywordByBucket[search.quotaBucket] = search.label;
@@ -709,6 +711,29 @@ export function App()
         {
             setErrorText(error instanceof Error ? error.message : "Não salvei os filtros.");
         });
+    }
+
+    function onFilterAdd()
+    {
+        if (filterArray === null)
+        {
+            return;
+        }
+        onFilterChange(addFilter(filterArray));
+    }
+
+    function onFilterRemove(index: number)
+    {
+        if (filterArray === null)
+        {
+            return;
+        }
+        onFilterChange(removeFilter(filterArray, index));
+    }
+
+    function onFilterSave()
+    {
+        setPanelTab("sugestoes");
     }
 
     function onNoteChange(nextNote: string)
@@ -1095,6 +1120,9 @@ export function App()
                                     todayKeywordByBucket={todayKeywordByBucket}
                                     disabled={busy}
                                     onChange={onFilterChange}
+                                    onAdd={onFilterAdd}
+                                    onRemove={onFilterRemove}
+                                    onSave={onFilterSave}
                                 />
                             )
                             : <p className="empty">Carregando filtros…</p>}

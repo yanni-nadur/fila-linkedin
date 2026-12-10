@@ -44,6 +44,22 @@ export type PlaceDefinition = {
 const LABEL_LIMIT = 48;
 const KEYWORD_LIMIT = 1500;
 export const NOTE_TEMPLATE_LIMIT = 200;
+export const MAX_FILTER_COUNT = 6;
+export const FILTER_ID_ARRAY = [
+    "filter1",
+    "filter2",
+    "filter3",
+    "filter4",
+    "filter5",
+    "filter6"
+] as const;
+
+const LEGACY_BUCKET_TO_FILTER_ID: Record<string, string> = {
+    recruiterBr: "filter1",
+    recruiterAbroad: "filter2",
+    techLeader: "filter3",
+    engineer: "filter3"
+};
 
 // City geoUrn values are the city itself, from LinkedIn's location typeahead, not the greater area.
 export const PLACE_DEFINITION_ARRAY: PlaceDefinition[] = [
@@ -134,9 +150,8 @@ const TOKEN_STOPWORD_SET = new Set([
     "with"
 ]);
 
-const DEFAULT_FILTER_ARRAY: FilterOption[] = [
+const FILTER_TEMPLATE_ARRAY: Array<Omit<FilterOption, "quotaBucket">> = [
     {
-        quotaBucket: "recruiterBr",
         label: "Recrutador tech BR",
         keywordText: [
             "Tech Recruiter",
@@ -154,7 +169,6 @@ const DEFAULT_FILTER_ARRAY: FilterOption[] = [
         enabled: true
     },
     {
-        quotaBucket: "recruiterAbroad",
         label: "Recrutador LATAM",
         keywordText: [
             "Technical Recruiter LATAM",
@@ -171,7 +185,6 @@ const DEFAULT_FILTER_ARRAY: FilterOption[] = [
         enabled: true
     },
     {
-        quotaBucket: "techLeader",
         label: "Liderança tech",
         keywordText: [
             "CTO",
@@ -190,6 +203,18 @@ const DEFAULT_FILTER_ARRAY: FilterOption[] = [
         enabled: true
     }
 ];
+
+function blankTemplate(): Omit<FilterOption, "quotaBucket">
+{
+    return {
+        label: "",
+        keywordText: "",
+        placeCode: "brazil",
+        degreeCode: "secondAndThird",
+        searchMode: "approximate",
+        enabled: true
+    };
+}
 
 // -- FUNCTIONS
 
@@ -320,14 +345,124 @@ export function havePositionsChanged(
 
 // ~~
 
+function buildFilter(
+    quotaBucket: string,
+    template: Omit<FilterOption, "quotaBucket">
+): FilterOption
+{
+    return {
+        quotaBucket: quotaBucket,
+        label: template.label,
+        keywordText: template.keywordText,
+        placeCode: template.placeCode,
+        degreeCode: template.degreeCode,
+        searchMode: template.searchMode,
+        enabled: template.enabled
+    };
+}
+
+// ~~
+
+function templateForIndex(index: number): Omit<FilterOption, "quotaBucket">
+{
+    if (index < FILTER_TEMPLATE_ARRAY.length)
+    {
+        let template = FILTER_TEMPLATE_ARRAY[index];
+        return {
+            label: template.label,
+            keywordText: template.keywordText,
+            placeCode: template.placeCode,
+            degreeCode: template.degreeCode,
+            searchMode: template.searchMode,
+            enabled: template.enabled
+        };
+    }
+    return blankTemplate();
+}
+
+// ~~
+
 export function getDefaultFilterSettings(): FilterOption[]
 {
-    let optionArray: FilterOption[] = [];
-    for (let filter of DEFAULT_FILTER_ARRAY)
+    return [buildFilter(FILTER_ID_ARRAY[0], templateForIndex(0))];
+}
+
+// ~~
+
+export function countEnabledFilters(filterArray: FilterOption[]): number
+{
+    let count = 0;
+    for (let filter of filterArray)
     {
-        optionArray.push(copyFilter(filter));
+        if (filter.enabled)
+        {
+            count += 1;
+        }
     }
-    return optionArray;
+    return count;
+}
+
+// ~~
+
+function nextFilterId(filterArray: FilterOption[]): string | null
+{
+    let usedSet = new Set<string>();
+    for (let filter of filterArray)
+    {
+        usedSet.add(filter.quotaBucket);
+    }
+    for (let filterId of FILTER_ID_ARRAY)
+    {
+        if (!usedSet.has(filterId))
+        {
+            return filterId;
+        }
+    }
+    return null;
+}
+
+// ~~
+
+export function canAddFilter(filterArray: FilterOption[]): boolean
+{
+    return filterArray.length < MAX_FILTER_COUNT && nextFilterId(filterArray) !== null;
+}
+
+// ~~
+
+export function addFilter(filterArray: FilterOption[]): FilterOption[]
+{
+    let filterId = nextFilterId(filterArray);
+    if (filterId === null || filterArray.length >= MAX_FILTER_COUNT)
+    {
+        return filterArray.slice();
+    }
+    let nextArray = filterArray.map(copyFilter);
+    nextArray.push(buildFilter(filterId, templateForIndex(nextArray.length)));
+    return nextArray;
+}
+
+// ~~
+
+export function removeFilter(
+    filterArray: FilterOption[],
+    index: number
+): FilterOption[]
+{
+    if (filterArray.length <= 1 || index < 0 || index >= filterArray.length)
+    {
+        return filterArray.map(copyFilter);
+    }
+    let nextArray: FilterOption[] = [];
+    for (let filterIndex = 0; filterIndex < filterArray.length; filterIndex += 1)
+    {
+        if (filterIndex === index)
+        {
+            continue;
+        }
+        nextArray.push(copyFilter(filterArray[filterIndex]));
+    }
+    return nextArray;
 }
 
 // ~~
@@ -556,20 +691,56 @@ function readSearchMode(
 
 // ~~
 
+function readFilterId(
+    value: unknown,
+    fallbackId: string,
+    usedSet: Set<string>
+): string
+{
+    let candidate = typeof value === "string" && value.length > 0
+        ? (LEGACY_BUCKET_TO_FILTER_ID[value] ?? value)
+        : fallbackId;
+    if (FILTER_ID_ARRAY.indexOf(candidate as typeof FILTER_ID_ARRAY[number]) === -1)
+    {
+        candidate = fallbackId;
+    }
+    if (!usedSet.has(candidate))
+    {
+        return candidate;
+    }
+    for (let filterId of FILTER_ID_ARRAY)
+    {
+        if (!usedSet.has(filterId))
+        {
+            return filterId;
+        }
+    }
+    return fallbackId;
+}
+
+// ~~
+
 function normalizeOption(
     value: unknown,
-    fallback: FilterOption
+    index: number,
+    usedSet: Set<string>
 ): FilterOption
 {
+    let template = templateForIndex(index);
+    let fallback = buildFilter(FILTER_ID_ARRAY[Math.min(index, FILTER_ID_ARRAY.length - 1)], template);
     if (typeof value !== "object" || value === null)
     {
-        return copyFilter(fallback);
+        let filterId = readFilterId(undefined, fallback.quotaBucket, usedSet);
+        usedSet.add(filterId);
+        return buildFilter(filterId, template);
     }
     let record = value as Partial<FilterOption> & {
         secondDegreeOnly?: unknown;
     };
+    let filterId = readFilterId(record.quotaBucket, fallback.quotaBucket, usedSet);
+    usedSet.add(filterId);
     return {
-        quotaBucket: fallback.quotaBucket,
+        quotaBucket: filterId,
         label: readBoundedText(record.label, fallback.label, LABEL_LIMIT),
         keywordText: readBoundedText(record.keywordText, fallback.keywordText, KEYWORD_LIMIT),
         placeCode: readPlaceCode(record.placeCode, fallback.placeCode),
@@ -595,14 +766,16 @@ export function normalizeFilterSettings(value: unknown): FilterOption[]
         return defaults;
     }
     let record = value as { optionArray?: unknown };
-    if (!Array.isArray(record.optionArray))
+    if (!Array.isArray(record.optionArray) || record.optionArray.length === 0)
     {
         return defaults;
     }
+    let limit = Math.min(record.optionArray.length, MAX_FILTER_COUNT);
+    let usedSet = new Set<string>();
     let optionArray: FilterOption[] = [];
-    for (let index = 0; index < defaults.length; index += 1)
+    for (let index = 0; index < limit; index += 1)
     {
-        optionArray.push(normalizeOption(record.optionArray[index], defaults[index]));
+        optionArray.push(normalizeOption(record.optionArray[index], index, usedSet));
     }
     return optionArray;
 }
