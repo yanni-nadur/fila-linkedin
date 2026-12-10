@@ -10,13 +10,23 @@ import { countSentSince } from "../domain/guards";
 import { evaluateSendGuard } from "../domain/guards";
 import { getCooldownRemainingMs } from "../domain/guards";
 import { isLimitLockActive } from "../domain/guards";
+import { getDefaultFilterSettings } from "../domain/filters";
+import type { FilterOption } from "../domain/filters";
 import { getQuotaForDay } from "../domain/quota";
 import { getWeekStartIsoDate } from "../domain/quota";
+import { getOpenSuggestionCount } from "../domain/queue";
+import { SUGGESTION_WINDOW } from "../domain/queue";
 import { getSearchPlanForDay } from "../domain/searches";
+import { readFilterSettings } from "../storage/filters";
+import { writeFilterSettings } from "../storage/filters";
 import type { AppState } from "../domain/types";
+import type { InviteStatus } from "../domain/types";
 import type { QueueEntry } from "../domain/types";
+import type { QuotaBucket } from "../domain/types";
+import { FilterForm } from "./FilterForm";
 import { formatRate } from "./format";
 import { getBucketLabel } from "./format";
+import { getStatusClass } from "./format";
 import { getStatusLabel } from "./format";
 import { buildTodayQueue } from "./session";
 import { connectPerson } from "./session";
@@ -24,9 +34,37 @@ import { loadPanelState } from "./session";
 import { skipPerson } from "./session";
 import { syncAcceptances } from "./session";
 
+// -- TYPES
+
+type PanelTab = "sugestoes" | "posicoes" | "pedidos";
+
+type PedidoFilter = "todos" | "pendente" | "aceito" | "semResposta";
+
+type SuggestionCardProps = {
+    entry: QueueEntry;
+    index: number;
+    bucketLabel: string;
+    canConnect: boolean;
+    busy: boolean;
+    onConnect: (profileUrl: string) => void;
+    onSkip: (profileUrl: string) => void;
+    onOpen: (profileUrl: string) => void;
+};
+
+type PedidoCardProps = {
+    entry: QueueEntry;
+    index: number;
+    bucketLabel: string;
+    onOpen: (profileUrl: string) => void;
+};
+
+// -- VARIABLES
+
+let filterSaveChain: Promise<void> = Promise.resolve();
+
 // -- FUNCTIONS
 
-function getQueueArray(
+function getActiveQueueArray(
     state: AppState,
     today: string
 ): QueueEntry[]
@@ -39,7 +77,7 @@ function getQueueArray(
     for (let profileUrl of state.todayQueueUrlArray)
     {
         let entry = state.entryByUrlMap[profileUrl];
-        if (entry !== undefined)
+        if (entry !== undefined && entry.status === "queued")
         {
             entryArray.push(entry);
         }
@@ -49,9 +87,222 @@ function getQueueArray(
 
 // ~~
 
+function getSentEntryArray(state: AppState): QueueEntry[]
+{
+    let entryArray: QueueEntry[] = [];
+    for (let entry of Object.values(state.entryByUrlMap))
+    {
+        if (
+            entry.status === "sent"
+            || entry.status === "pending"
+            || entry.status === "accepted"
+            || entry.status === "ignored"
+        )
+        {
+            entryArray.push(entry);
+        }
+    }
+    entryArray.sort(function (left, right)
+    {
+        let leftTime = left.sentOn ?? left.queuedOn;
+        let rightTime = right.sentOn ?? right.queuedOn;
+        if (leftTime === rightTime)
+        {
+            return left.personName.localeCompare(right.personName);
+        }
+        return rightTime.localeCompare(leftTime);
+    });
+    return entryArray;
+}
+
+// ~~
+
+function matchesPedidoFilter(
+    status: InviteStatus,
+    pedidoFilter: PedidoFilter
+): boolean
+{
+    if (pedidoFilter === "todos")
+    {
+        return true;
+    }
+    if (pedidoFilter === "aceito")
+    {
+        return status === "accepted";
+    }
+    if (pedidoFilter === "semResposta")
+    {
+        return status === "ignored";
+    }
+    return status === "sent" || status === "pending";
+}
+
+// ~~
+
+function openProfile(profileUrl: string)
+{
+    void chrome.tabs.create({
+        url: profileUrl,
+        active: true
+    });
+}
+
+// ~~
+
+function getFetchLabel(
+    queuedCount: number,
+    busy: boolean
+): string
+{
+    if (busy)
+    {
+        return "Buscando…";
+    }
+    if (queuedCount === 0)
+    {
+        return "Buscar sugestões";
+    }
+    return "Mais sugestões";
+}
+
+// ~~
+
+function BrandMark()
+{
+    return (
+        <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 34 34" role="presentation">
+                <path
+                    d="M11.2 3.2h11.6l8 8v11.6l-8 8H11.2l-8-8V11.2l8-8z"
+                    fill="#0c6b4d"
+                />
+                <path
+                    d="M11.5 10.2h4.1c4.8 0 7.7 2.1 7.7 5.6 0 2.2-1.2 3.9-3.3 4.8L24 23.8h-3.7l-3.7-3.4h-1.9v3.4H11.5V10.2zm4.1 7.1h1.3c2 0 3.2-.9 3.2-2.5s-1.2-2.4-3.2-2.4h-1.3v4.9z"
+                    fill="#f3fbf7"
+                />
+            </svg>
+        </span>
+    );
+}
+
+// ~~
+
+function SuggestionCard(props: SuggestionCardProps)
+{
+    let entry = props.entry;
+    let headline = entry.headlineText.length > 0
+        ? entry.headlineText
+        : "Sem headline no card";
+    return (
+        <article
+            className="person-card"
+            style={{ animationDelay: `${props.index * 45}ms` }}
+        >
+            <div className="person-top">
+                <div>
+                    <h2>{entry.personName}</h2>
+                    <p>{headline}</p>
+                    {entry.locationText.length > 0
+                        ? <p className="location">{entry.locationText}</p>
+                        : null}
+                </div>
+                <button
+                    type="button"
+                    className="profile-button"
+                    onClick={function ()
+                    {
+                        props.onOpen(entry.profileUrl);
+                    }}
+                >
+                    Perfil
+                </button>
+            </div>
+            <div className="meta">
+                <span className="badge">{props.bucketLabel}</span>
+                <span className="badge is-muted">{entry.score} pts</span>
+            </div>
+            <div className="actions-row">
+                <button
+                    type="button"
+                    className="connect"
+                    disabled={!props.canConnect}
+                    onClick={function ()
+                    {
+                        props.onConnect(entry.profileUrl);
+                    }}
+                >
+                    Conectar
+                </button>
+                <button
+                    type="button"
+                    className="skip"
+                    disabled={props.busy}
+                    onClick={function ()
+                    {
+                        props.onSkip(entry.profileUrl);
+                    }}
+                >
+                    Pular
+                </button>
+            </div>
+        </article>
+    );
+}
+
+// ~~
+
+function PedidoCard(props: PedidoCardProps)
+{
+    let entry = props.entry;
+    let headline = entry.headlineText.length > 0
+        ? entry.headlineText
+        : "Sem headline no card";
+    return (
+        <article
+            className="person-card"
+            style={{ animationDelay: `${props.index * 45}ms` }}
+        >
+            <div className="person-top">
+                <div>
+                    <h2>{entry.personName}</h2>
+                    <p>{headline}</p>
+                    {entry.locationText.length > 0
+                        ? <p className="location">{entry.locationText}</p>
+                        : null}
+                </div>
+                <button
+                    type="button"
+                    className="profile-button"
+                    onClick={function ()
+                    {
+                        props.onOpen(entry.profileUrl);
+                    }}
+                >
+                    Perfil
+                </button>
+            </div>
+            <div className="meta">
+                <span className="badge">{props.bucketLabel}</span>
+                <span className={getStatusClass(entry.status)}>{getStatusLabel(entry.status)}</span>
+                {entry.sentOn !== null
+                    ? <span className="badge is-muted">{entry.sentOn}</span>
+                    : null}
+            </div>
+            {entry.detailText !== null
+                ? <p className="detail">{entry.detailText}</p>
+                : null}
+        </article>
+    );
+}
+
+// ~~
+
 export function App()
 {
     const [state, setState] = useState<AppState | null>(null);
+    const [filterArray, setFilterArray] = useState<FilterOption[] | null>(null);
+    const [panelTab, setPanelTab] = useState<PanelTab>("sugestoes");
+    const [pedidoFilter, setPedidoFilter] = useState<PedidoFilter>("todos");
     const [activityText, setActivityText] = useState("");
     const [noticeText, setNoticeText] = useState("");
     const [errorText, setErrorText] = useState("");
@@ -64,11 +315,15 @@ export function App()
     useEffect(function ()
     {
         let cancelled = false;
-        loadPanelState(new Date()).then(function (next)
+        Promise.all([
+            loadPanelState(new Date()),
+            readFilterSettings()
+        ]).then(function (result)
         {
             if (!cancelled)
             {
-                setState(next);
+                setState(result[0]);
+                setFilterArray(result[1]);
             }
         }).catch(function (error: unknown)
         {
@@ -100,8 +355,10 @@ export function App()
     let dayNumber = getWarmupDayNumber(warmupStartedOn, today);
     let capStepDown = state?.capStepDown ?? 0;
     let quota = getQuotaForDay(dayNumber, capStepDown);
-    let searchArray = getSearchPlanForDay(dayNumber);
-    let queueArray = state === null ? [] : getQueueArray(state, today);
+    let visibleFilterArray = filterArray ?? getDefaultFilterSettings();
+    let searchArray = getSearchPlanForDay(dayNumber, visibleFilterArray);
+    let queueArray = state === null ? [] : getActiveQueueArray(state, today);
+    let sentArray = state === null ? [] : getSentEntryArray(state);
     let sentTodayCount = state === null ? 0 : countSentOnDate(state, today);
     let weekStart = getWeekStartIsoDate(warmupStartedOn, today);
     let sentWeekCount = state === null ? 0 : countSentSince(state, weekStart, today);
@@ -110,12 +367,61 @@ export function App()
         ? { ok: true as const }
         : evaluateSendGuard(state, quota, weekStart, today, nowMs);
     let cooldownMs = state === null ? 0 : getCooldownRemainingMs(state.lastConnectAt, nowMs);
+    let cooldownSecondCount = Math.ceil(cooldownMs / 1000);
     let locked = state !== null && isLimitLockActive(state.limitLockedUntil, today);
-    let meterWidth = quota.dailyTotal === 0 ? 0 : Math.min(100, (sentTodayCount / quota.dailyTotal) * 100);
-    let searchLabel = searchArray.map(function (search)
+    let meterWidth = quota.dailyTotal === 0
+        ? 0
+        : Math.min(100, (sentTodayCount / quota.dailyTotal) * 100);
+    let pausedForReal = state !== null && state.acceptancePaused;
+    let openSlotCount = getOpenSuggestionCount(
+        queueArray.length,
+        sentTodayCount,
+        quota.dailyTotal
+    );
+    let canFetchMore = openSlotCount > 0
+        && sentWeekCount < quota.weeklyCap
+        && !locked
+        && !pausedForReal;
+    let hasStatus = activityText.length > 0
+        || noticeText.length > 0
+        || errorText.length > 0
+        || (state !== null && !guard.ok)
+        || cooldownMs > 0
+        || locked
+        || pausedForReal;
+    let todayKeywordByBucket: Record<QuotaBucket, string | null> = {
+        recruiterBr: null,
+        recruiterAbroad: null,
+        techLeader: null
+    };
+    for (let search of searchArray)
     {
-        return search.label;
-    }).join(" · ");
+        todayKeywordByBucket[search.quotaBucket] = search.label;
+    }
+    let pendingCount = 0;
+    let acceptedCount = 0;
+    let quietCount = 0;
+    for (let entry of sentArray)
+    {
+        if (entry.status === "accepted")
+        {
+            acceptedCount += 1;
+        }
+        else if (entry.status === "ignored")
+        {
+            quietCount += 1;
+        }
+        else
+        {
+            pendingCount += 1;
+        }
+    }
+    let visiblePedidoArray = sentArray.filter(function (entry)
+    {
+        return matchesPedidoFilter(entry.status, pedidoFilter);
+    });
+    let mesaFull = queueArray.length >= SUGGESTION_WINDOW
+        && sentTodayCount < quota.dailyTotal;
 
     async function runAction(action: () => Promise<void>)
     {
@@ -141,14 +447,35 @@ export function App()
         }
     }
 
+    function onFilterChange(nextArray: FilterOption[])
+    {
+        setFilterArray(nextArray);
+        filterSaveChain = filterSaveChain.catch(function ()
+        {
+            return undefined;
+        }).then(function ()
+        {
+            return writeFilterSettings(nextArray);
+        }).catch(function (error: unknown)
+        {
+            setErrorText(error instanceof Error ? error.message : "Não salvei as posições.");
+        });
+    }
+
     function onBuild()
     {
+        if (filterArray === null)
+        {
+            return;
+        }
+        let selectedFilterArray = filterArray;
         void runAction(async function ()
         {
-            let result = await buildTodayQueue(new Date(), setActivityText);
+            let result = await buildTodayQueue(new Date(), setActivityText, selectedFilterArray);
             setState(result.state);
             setActivityText("");
             setNoticeText(result.noticeText);
+            setPanelTab("sugestoes");
         });
     }
 
@@ -170,7 +497,7 @@ export function App()
             let next = await skipPerson(profileUrl);
             setState(next);
             setActivityText("");
-            setNoticeText("Pessoa pulada. Ela não volta para a fila.");
+            setNoticeText("Pulado. Não volta para a mesa.");
         });
     }
 
@@ -182,166 +509,320 @@ export function App()
             setState(result.state);
             setActivityText("");
             setNoticeText(result.noticeText);
+            setPanelTab("pedidos");
         });
     }
 
-    let pausedForReal = state !== null && state.acceptancePaused;
+    let emptySuggestionText = "Busque sugestões para montar a mesa de hoje.";
+    if (sentTodayCount >= quota.dailyTotal)
+    {
+        emptySuggestionText = "Cota de hoje fechada. Os convites estão em Pedidos.";
+    }
+    else if (sentWeekCount >= quota.weeklyCap)
+    {
+        emptySuggestionText = "O teto da semana já foi usado.";
+    }
+    else if (locked && state !== null)
+    {
+        emptySuggestionText = `Travada até ${state.limitLockedUntil}.`;
+    }
+    else if (state !== null && state.todayQueueOn === today)
+    {
+        emptySuggestionText = "Ninguém na mesa. Busque mais sugestões.";
+    }
 
     return (
         <main className="panel">
             <header className="masthead">
-                <p className="brand">Fila</p>
+                <div className="brand-row">
+                    <BrandMark />
+                    <p className="brand">Fila</p>
+                </div>
                 <h1>Conexões do dia</h1>
                 <p className="lede">
-                    Dia {dayNumber} · cota {quota.dailyTotal}. Um clique por pessoa, sem nota.
+                    Dia {dayNumber} · mesa de {SUGGESTION_WINDOW} · 15s entre pedidos
                 </p>
             </header>
 
-            <section className="progress" aria-label="Volume de hoje">
-                <div className="progress-copy">
-                    <span>Hoje {sentTodayCount}/{quota.dailyTotal}</span>
-                    <span>Semana {sentWeekCount}/{quota.weeklyCap}</span>
+            <section className="progress" aria-label="Convites de hoje">
+                <div className="progress-hero">
+                    <div>
+                        <p className="progress-kicker">Convites de hoje</p>
+                        <p className="progress-figure">
+                            {sentTodayCount}
+                            <span>/{quota.dailyTotal}</span>
+                        </p>
+                    </div>
+                    <p className="progress-week">Semana {sentWeekCount}/{quota.weeklyCap}</p>
                 </div>
                 <div className="meter" aria-hidden="true">
                     <span style={{ width: `${meterWidth}%` }} />
                 </div>
-                <p className="mix">
-                    {quota.recruiterBr} recrutadores BR · {quota.recruiterAbroad} fora · {quota.techLeader} liderança
-                </p>
             </section>
 
-            {locked && state !== null
+            {hasStatus
                 ? (
-                    <p className="banner" role="status">
-                        Travada até {state.limitLockedUntil}. O teto seguinte já desceu um degrau.
-                    </p>
-                )
-                : null}
-
-            {pausedForReal
-                ? (
-                    <p className="banner" role="status">
-                        Taxa de aceite abaixo de 25% depois de 30 envios. Ajuste a busca antes de subir o volume.
-                    </p>
-                )
-                : null}
-
-            {acceptance !== null && acceptance.sentCount > 0
-                ? (
-                    <p className="rate">
-                        Aceite {formatRate(acceptance.rate)} · {acceptance.acceptedCount} aceitos, {acceptance.ignoredCount} ignorados, {acceptance.unresolvedCount} em aberto
-                    </p>
-                )
-                : null}
-
-            <button
-                className="primary"
-                type="button"
-                onClick={onBuild}
-                disabled={busy || state === null}
-            >
-                Montar fila de hoje
-            </button>
-            <p className="searches">{searchLabel}</p>
-
-            {activityText.length > 0
-                ? <p className="activity" role="status">{activityText}</p>
-                : null}
-            {noticeText.length > 0
-                ? <p className="notice" role="status">{noticeText}</p>
-                : null}
-            {errorText.length > 0
-                ? <p className="error" role="alert">{errorText}</p>
-                : null}
-            {!guard.ok
-                ? <p className="guard">{guard.reason}</p>
-                : null}
-            {cooldownMs > 0
-                ? (
-                    <div className="cooldown" aria-hidden="true">
-                        <span style={{ width: `${100 - (cooldownMs / 15000) * 100}%` }} />
+                    <div className="status-dock" aria-live="polite">
+                        {locked && state !== null
+                            ? (
+                                <p className="banner" role="status">
+                                    Travada até {state.limitLockedUntil}.
+                                </p>
+                            )
+                            : null}
+                        {pausedForReal
+                            ? (
+                                <p className="banner" role="status">
+                                    Aceite abaixo de 25%. Ajuste as posições.
+                                </p>
+                            )
+                            : null}
+                        {cooldownMs > 0
+                            ? (
+                                <div className="cooldown-card" role="status">
+                                    <div className="cooldown-copy">
+                                        <span>Próximo pedido</span>
+                                        <strong>{cooldownSecondCount}s</strong>
+                                    </div>
+                                    <div className="cooldown" aria-hidden="true">
+                                        <span style={{ width: `${100 - (cooldownMs / 15000) * 100}%` }} />
+                                    </div>
+                                </div>
+                            )
+                            : null}
+                        {activityText.length > 0
+                            ? <p className="activity" role="status">{activityText}</p>
+                            : null}
+                        {noticeText.length > 0
+                            ? <p className="notice" role="status">{noticeText}</p>
+                            : null}
+                        {errorText.length > 0
+                            ? <p className="error" role="alert">{errorText}</p>
+                            : null}
+                        {state !== null && !guard.ok && cooldownMs === 0
+                            ? <p className="guard">{guard.reason}</p>
+                            : null}
                     </div>
                 )
                 : null}
 
-            <section className="queue" aria-label="Fila de hoje">
-                {state === null
-                    ? <p className="empty">Carregando a fila…</p>
-                    : null}
-                {state !== null && queueArray.length === 0
-                    ? (
-                        <p className="empty">
-                            {state.todayQueueOn === today
-                                ? "A montagem rodou, mas ninguém entrou na fila. Clique de novo em Montar fila de hoje."
-                                : "A fila de hoje ainda não foi montada. Clique em Montar fila de hoje."}
-                        </p>
-                    )
-                    : null}
-                {queueArray.map(function (entry, index)
-                {
-                    let canConnect = !busy
-                        && entry.status === "queued"
-                        && guard.ok;
-                    return (
-                        <article
-                            className="queue-row"
-                            key={entry.profileUrl}
-                            style={{ animationDelay: `${index * 45}ms` }}
-                        >
-                            <div>
-                                <h2>{entry.personName}</h2>
-                                <p>{entry.headlineText.length > 0 ? entry.headlineText : "Sem headline no card"}</p>
-                                <p className="meta">
-                                    {getBucketLabel(entry.quotaBucket)} · {entry.score} pts · {getStatusLabel(entry.status)}
-                                </p>
-                                {entry.detailText !== null
-                                    ? <p className="detail">{entry.detailText}</p>
-                                    : null}
-                            </div>
-                            {entry.status === "queued"
-                                ? (
-                                    <div className="actions">
-                                        <button
-                                            type="button"
-                                            className="connect"
-                                            disabled={!canConnect}
-                                            onClick={function ()
-                                            {
-                                                onConnect(entry.profileUrl);
-                                            }}
-                                        >
-                                            Conectar
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="skip"
-                                            disabled={busy}
-                                            onClick={function ()
-                                            {
-                                                onSkip(entry.profileUrl);
-                                            }}
-                                        >
-                                            Pular
-                                        </button>
-                                    </div>
-                                )
-                                : null}
-                        </article>
-                    );
-                })}
-            </section>
+            <div className="tab-row" role="tablist" aria-label="Áreas do painel">
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={panelTab === "sugestoes"}
+                    className={panelTab === "sugestoes" ? "tab is-active" : "tab"}
+                    onClick={function ()
+                    {
+                        setPanelTab("sugestoes");
+                    }}
+                >
+                    Sugestões
+                    <span>{queueArray.length}</span>
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={panelTab === "posicoes"}
+                    className={panelTab === "posicoes" ? "tab is-active" : "tab"}
+                    onClick={function ()
+                    {
+                        setPanelTab("posicoes");
+                    }}
+                >
+                    Posições
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={panelTab === "pedidos"}
+                    className={panelTab === "pedidos" ? "tab is-active" : "tab"}
+                    onClick={function ()
+                    {
+                        setPanelTab("pedidos");
+                    }}
+                >
+                    Pedidos
+                    <span>{sentArray.length}</span>
+                </button>
+            </div>
 
-            <button
-                className="secondary"
-                type="button"
-                onClick={onSync}
-                disabled={busy || state === null}
-            >
-                Atualizar aceites
-            </button>
-            <p className="footnote">
-                Abre a lista de convites enviados. Quem saiu de pendente conta como aceite. Quem segue lá depois de três semanas conta como ignorado.
-            </p>
+            {panelTab === "sugestoes"
+                ? (
+                    <>
+                        <section className="mesa" aria-label="Mesa de sugestões">
+                            <div className="mesa-copy">
+                                <span>Na mesa</span>
+                                <strong>{queueArray.length}/{SUGGESTION_WINDOW}</strong>
+                            </div>
+                            <p>
+                                Enviados hoje {sentTodayCount}/{quota.dailyTotal}. Quem recebe convite sai daqui e vai para Pedidos. Mais sugestões completa a mesa de novo, até a cota fechar.
+                            </p>
+                        </section>
+                        {canFetchMore
+                            ? (
+                                <button
+                                    className={busy ? "primary is-busy" : "primary"}
+                                    type="button"
+                                    onClick={onBuild}
+                                    disabled={busy || state === null || filterArray === null}
+                                >
+                                    {getFetchLabel(queueArray.length, busy)}
+                                </button>
+                            )
+                            : null}
+                        {mesaFull
+                            ? (
+                                <p className="hint">
+                                    {SUGGESTION_WINDOW} sugestões na mesa. Envie ou pule para abrir espaço.
+                                </p>
+                            )
+                            : null}
+
+                        <section className="queue" aria-label="Sugestões">
+                            {state === null
+                                ? <p className="empty">Carregando…</p>
+                                : null}
+                            {state !== null && queueArray.length === 0
+                                ? <p className="empty">{emptySuggestionText}</p>
+                                : null}
+                            {queueArray.map(function (entry, index)
+                            {
+                                let canConnect = !busy && guard.ok;
+                                return (
+                                    <SuggestionCard
+                                        key={entry.profileUrl}
+                                        entry={entry}
+                                        index={index}
+                                        bucketLabel={getBucketLabel(entry.quotaBucket, visibleFilterArray)}
+                                        canConnect={canConnect}
+                                        busy={busy}
+                                        onConnect={onConnect}
+                                        onSkip={onSkip}
+                                        onOpen={openProfile}
+                                    />
+                                );
+                            })}
+                        </section>
+                    </>
+                )
+                : null}
+
+            {panelTab === "posicoes"
+                ? (
+                    <>
+                        <p className="hint positions-lead">
+                            Cota de hoje: {quota.recruiterBr} {getBucketLabel("recruiterBr", visibleFilterArray)}, {quota.recruiterAbroad} {getBucketLabel("recruiterAbroad", visibleFilterArray)} e {quota.techLeader} {getBucketLabel("techLeader", visibleFilterArray)}. A mesa mostra {SUGGESTION_WINDOW} pessoas por vez.
+                        </p>
+                        {filterArray !== null
+                            ? (
+                                <FilterForm
+                                    filterArray={filterArray}
+                                    todayKeywordByBucket={todayKeywordByBucket}
+                                    disabled={busy}
+                                    onChange={onFilterChange}
+                                />
+                            )
+                            : <p className="empty">Carregando posições…</p>}
+                    </>
+                )
+                : null}
+
+            {panelTab === "pedidos"
+                ? (
+                    <section className="queue" aria-label="Pedidos de conexão">
+                        <div className="queue-head">
+                            <h2>Pedidos</h2>
+                            <span className="queue-count">
+                                {acceptance === null || acceptance.sentCount === 0
+                                    ? "0 enviados"
+                                    : `${formatRate(acceptance.rate)} aceite · ${acceptance.acceptedCount}/${acceptance.sentCount}`}
+                            </span>
+                        </div>
+                        <p className="hint">
+                            {pendingCount} pendentes · {acceptedCount} aceitos · {quietCount} sem resposta
+                        </p>
+                        <div className="pedido-filter" role="group" aria-label="Filtrar pedidos">
+                            <button
+                                type="button"
+                                className={pedidoFilter === "todos" ? "is-active" : ""}
+                                aria-pressed={pedidoFilter === "todos"}
+                                onClick={function ()
+                                {
+                                    setPedidoFilter("todos");
+                                }}
+                            >
+                                Todos
+                            </button>
+                            <button
+                                type="button"
+                                className={pedidoFilter === "pendente" ? "is-active" : ""}
+                                aria-pressed={pedidoFilter === "pendente"}
+                                onClick={function ()
+                                {
+                                    setPedidoFilter("pendente");
+                                }}
+                            >
+                                Pendentes
+                            </button>
+                            <button
+                                type="button"
+                                className={pedidoFilter === "aceito" ? "is-active" : ""}
+                                aria-pressed={pedidoFilter === "aceito"}
+                                onClick={function ()
+                                {
+                                    setPedidoFilter("aceito");
+                                }}
+                            >
+                                Aceitos
+                            </button>
+                            <button
+                                type="button"
+                                className={pedidoFilter === "semResposta" ? "is-active" : ""}
+                                aria-pressed={pedidoFilter === "semResposta"}
+                                onClick={function ()
+                                {
+                                    setPedidoFilter("semResposta");
+                                }}
+                            >
+                                Sem resposta
+                            </button>
+                        </div>
+                        <button
+                            className="secondary"
+                            type="button"
+                            onClick={onSync}
+                            disabled={busy || state === null}
+                        >
+                            Atualizar status
+                        </button>
+                        <p className="footnote">
+                            Sumiu da lista do LinkedIn = aceito. Três semanas parado = sem resposta.
+                        </p>
+                        {state === null
+                            ? <p className="empty">Carregando…</p>
+                            : null}
+                        {state !== null && sentArray.length === 0
+                            ? <p className="empty">Nenhum pedido enviado ainda.</p>
+                            : null}
+                        {state !== null && sentArray.length > 0 && visiblePedidoArray.length === 0
+                            ? <p className="empty">Nenhum pedido nesse filtro.</p>
+                            : null}
+                        {visiblePedidoArray.map(function (entry, index)
+                        {
+                            return (
+                                <PedidoCard
+                                    key={entry.profileUrl}
+                                    entry={entry}
+                                    index={index}
+                                    bucketLabel={getBucketLabel(entry.quotaBucket, visibleFilterArray)}
+                                    onOpen={openProfile}
+                                />
+                            );
+                        })}
+                    </section>
+                )
+                : null}
         </main>
     );
 }
