@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import fixtureHtml from "../fixtures/sent-invitation.html?raw";
+import modernFixtureHtml from "../fixtures/sent-invitation-modern.html?raw";
 import { isEmptySentState } from "./invitations-parser";
 import { parseSentInvitations } from "./invitations-parser";
 
@@ -13,6 +14,22 @@ describe("invitations parser", function ()
     {
         let host = document.createElement("div");
         host.innerHTML = fixtureHtml;
+        expect(parseSentInvitations(host)).toEqual([
+            {
+                profileUrl: "https://www.linkedin.com/in/ana-lima",
+                personName: "Ana Lima"
+            },
+            {
+                profileUrl: "https://www.linkedin.com/in/carla-souza",
+                personName: "Carla Souza"
+            }
+        ]);
+    });
+
+    it("reads modern cards from withdraw controls", function ()
+    {
+        let host = document.createElement("div");
+        host.innerHTML = modernFixtureHtml;
         expect(parseSentInvitations(host)).toEqual([
             {
                 profileUrl: "https://www.linkedin.com/in/ana-lima",

@@ -66,13 +66,22 @@ describe("acceptance", function ()
         expect(accepted.entryByUrlMap["https://www.linkedin.com/in/ana-lima"].status).toBe("accepted");
     });
 
-    it("does not treat an unseen invite as accepted", function ()
+    it("does not treat an unseen invite as accepted on a partial read", function ()
     {
         let state = stateWith([
             entry("ana-lima", "sent", "2026-01-02", false)
         ], null);
-        let next = applyAcceptanceSync(state, [], "2026-01-10");
+        let next = applyAcceptanceSync(state, [], "2026-01-10", false);
         expect(next.entryByUrlMap["https://www.linkedin.com/in/ana-lima"].status).toBe("sent");
+    });
+
+    it("treats an unseen invite as accepted when the sent list is empty", function ()
+    {
+        let state = stateWith([
+            entry("ana-lima", "sent", "2026-01-02", false)
+        ], null);
+        let next = applyAcceptanceSync(state, [], "2026-01-10", true);
+        expect(next.entryByUrlMap["https://www.linkedin.com/in/ana-lima"].status).toBe("accepted");
     });
 
     it("ignores an invite that is still pending after three weeks", function ()

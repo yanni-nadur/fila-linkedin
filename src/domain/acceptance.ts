@@ -112,7 +112,8 @@ export function shouldPauseForAcceptance(
 export function applyAcceptanceSync(
     state: AppState,
     pendingUrlArray: string[],
-    today: string
+    today: string,
+    emptyState = false
 ): AppState
 {
     let pendingUrlSet = new Set(pendingUrlArray);
@@ -162,7 +163,8 @@ export function applyAcceptanceSync(
             continue;
         }
 
-        if (entry.seenOnSentPage)
+        // Empty list is a full read; otherwise only mark people we already saw pending.
+        if (entry.seenOnSentPage || emptyState)
         {
             entryByUrlMap[profileUrl] = {
                 ...entry,
