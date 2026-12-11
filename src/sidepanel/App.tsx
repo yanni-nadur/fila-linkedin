@@ -38,6 +38,7 @@ import type { QueueEntry } from "../domain/types";
 import type { QuotaBucket } from "../domain/types";
 import { readLinkedInPremium } from "./account";
 import { FilterForm } from "./FilterForm";
+import { lookupLinkedInPlaces } from "./places";
 import { formatRate } from "./format";
 import { getBucketLabel } from "./format";
 import { getStatusClass } from "./format";
@@ -1120,7 +1121,7 @@ export function App()
     }
 
     return (
-        <main className="panel">
+        <main className={searching || autoSending ? "panel is-running" : "panel"}>
             <header className="masthead">
                 <div className="brand-row">
                     <BrandMark />
@@ -1225,28 +1226,6 @@ export function App()
                 ? (
                     <div id="panel-sugestoes" role="tabpanel" aria-labelledby="tab-sugestoes">
                         <div className="suggestion-bar">
-                            {searching
-                                ? (
-                                    <button
-                                        className="secondary stop-search"
-                                        type="button"
-                                        onClick={onStopSearch}
-                                    >
-                                        Interromper busca
-                                    </button>
-                                )
-                                : null}
-                            {autoSending
-                                ? (
-                                    <button
-                                        className="secondary stop-search"
-                                        type="button"
-                                        onClick={onStopAutoSend}
-                                    >
-                                        Interromper envio
-                                    </button>
-                                )
-                                : null}
                             {!searching && !autoSending
                                 ? (
                                     <div className="bar-actions">
@@ -1436,6 +1415,7 @@ export function App()
                                         disabled={busy}
                                         onChange={onFilterChange}
                                         onRemove={onFilterRemove}
+                                        onLookupPlace={lookupLinkedInPlaces}
                                     />
                                 )
                                 : <p className="empty">Carregando filtros…</p>}
@@ -1543,6 +1523,34 @@ export function App()
                             );
                         })}
                     </section>
+                )
+                : null}
+            {searching || autoSending
+                ? (
+                    <div className="run-stop-dock">
+                        {searching
+                            ? (
+                                <button
+                                    className="secondary stop-search"
+                                    type="button"
+                                    onClick={onStopSearch}
+                                >
+                                    Interromper busca
+                                </button>
+                            )
+                            : null}
+                        {autoSending
+                            ? (
+                                <button
+                                    className="secondary stop-search"
+                                    type="button"
+                                    onClick={onStopAutoSend}
+                                >
+                                    Interromper envio
+                                </button>
+                            )
+                            : null}
+                    </div>
                 )
                 : null}
         </main>

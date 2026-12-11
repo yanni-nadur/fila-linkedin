@@ -38,7 +38,8 @@ export function buildPeopleSearchUrl(
     keywordText: string,
     networkCodeArray: string[],
     geoUrn: string | null,
-    searchMode: SearchModeCode = "approximate"
+    searchMode: SearchModeCode = "approximate",
+    requireRecentActivity = false
 ): string
 {
     let parameter = new URLSearchParams();
@@ -48,6 +49,10 @@ export function buildPeopleSearchUrl(
     if (geoUrn !== null)
     {
         parameter.set("geoUrn", JSON.stringify([geoUrn]));
+    }
+    if (requireRecentActivity)
+    {
+        parameter.set("postedOnLinkedin", JSON.stringify(["true"]));
     }
     return `https://www.linkedin.com/search/results/people/?${parameter.toString()}`;
 }
@@ -90,6 +95,15 @@ function getNetworkCodeArray(filter: FilterOption): string[]
 
 function getGeoUrn(filter: FilterOption): string | null
 {
+    if (filter.placeCode === "custom")
+    {
+        let geoUrn = filter.customGeoUrn.trim();
+        if (geoUrn.length === 0)
+        {
+            return null;
+        }
+        return geoUrn;
+    }
     return getPlaceDefinition(filter.placeCode).geoUrn;
 }
 
@@ -123,7 +137,8 @@ export function getSearchPlanForDay(
                 keywordText,
                 getNetworkCodeArray(filter),
                 getGeoUrn(filter),
-                filter.searchMode
+                filter.searchMode,
+                filter.requireRecentActivity
             )
         });
     }

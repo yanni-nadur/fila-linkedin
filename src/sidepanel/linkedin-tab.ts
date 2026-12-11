@@ -15,28 +15,54 @@ export function delay(millisecondCount: number): Promise<void>
 
 // ~~
 
-function isSameLinkedInPage(
+const VOLATILE_SEARCH_PARAM_ARRAY = [
+    "sid",
+    "sessionId",
+    "lipi",
+    "trk"
+];
+
+function canonicalPageKey(urlText: string): string | null
+{
+    try
+    {
+        let url = new URL(urlText);
+        let parameter = new URLSearchParams();
+        for (let [key, value] of url.searchParams.entries())
+        {
+            if (VOLATILE_SEARCH_PARAM_ARRAY.indexOf(key) !== -1)
+            {
+                continue;
+            }
+            if (key === "page" && (value === "1" || value.length === 0))
+            {
+                continue;
+            }
+            parameter.append(key, value);
+        }
+        parameter.sort();
+        return `${url.origin}${url.pathname}?${parameter.toString()}`;
+    }
+    catch
+    {
+        return null;
+    }
+}
+
+// ~~
+
+export function isSameLinkedInPage(
     left: string,
     right: string
 ): boolean
 {
-    try
-    {
-        let leftUrl = new URL(left);
-        let rightUrl = new URL(right);
-        let leftPage = leftUrl.searchParams.get("page") ?? "1";
-        let rightPage = rightUrl.searchParams.get("page") ?? "1";
-        return leftUrl.origin === rightUrl.origin
-            && leftUrl.pathname === rightUrl.pathname
-            && leftUrl.searchParams.get("keywords") === rightUrl.searchParams.get("keywords")
-            && leftUrl.searchParams.get("network") === rightUrl.searchParams.get("network")
-            && leftUrl.searchParams.get("geoUrn") === rightUrl.searchParams.get("geoUrn")
-            && leftPage === rightPage;
-    }
-    catch
+    let leftKey = canonicalPageKey(left);
+    let rightKey = canonicalPageKey(right);
+    if (leftKey === null || rightKey === null)
     {
         return left === right;
     }
+    return leftKey === rightKey;
 }
 
 // ~~

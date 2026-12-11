@@ -1,11 +1,17 @@
 // -- IMPORTS
 
+import { useEffect } from "react";
+import { useRef } from "react";
+import { useState } from "react";
+import { appendKeywordLine } from "../domain/filters";
 import type { DegreeCode } from "../domain/filters";
 import type { FilterOption } from "../domain/filters";
 import type { FilterPlaceCode } from "../domain/filters";
 import type { SearchModeCode } from "../domain/filters";
 import { MAX_FILTER_COUNT } from "../domain/filters";
 import { PLACE_DEFINITION_ARRAY } from "../domain/filters";
+import { ROLE_TEMPLATE_GROUP_ARRAY } from "../domain/filters";
+import type { PlaceSuggestion } from "../domain/places";
 import { SUGGESTION_WINDOW } from "../domain/queue";
 import type { QuotaBucket } from "../domain/types";
 
@@ -17,9 +23,13 @@ type FilterFormProps = {
     disabled: boolean;
     onChange: (filterArray: FilterOption[]) => void;
     onRemove: (index: number) => void;
+    onLookupPlace: (queryText: string) => Promise<PlaceSuggestion[]>;
 };
 
-type FilterPatch = Pick<FilterOption, "label" | "keywordText" | "placeCode" | "degreeCode" | "searchMode" | "enabled">;
+type FilterPatch = Pick<
+    FilterOption,
+    "label" | "keywordText" | "placeCode" | "customPlaceName" | "customGeoUrn" | "degreeCode" | "searchMode" | "requireRecentActivity" | "enabled"
+>;
 
 type DegreeChoice = {
     degreeCode: DegreeCode;
@@ -84,8 +94,11 @@ function replaceFilter(
         label: patch.label,
         keywordText: patch.keywordText,
         placeCode: patch.placeCode,
+        customPlaceName: patch.customPlaceName,
+        customGeoUrn: patch.customGeoUrn,
         degreeCode: patch.degreeCode,
         searchMode: patch.searchMode,
+        requireRecentActivity: patch.requireRecentActivity,
         enabled: patch.enabled
     };
     return nextArray;
@@ -133,6 +146,21 @@ export function FilterForm(props: FilterFormProps)
     let filterArray = props.filterArray;
     let enabledCount = countEnabled(filterArray);
     let enabledIndex = 0;
+    const [suggestionByIndex, setSuggestionByIndex] = useState<Record<number, PlaceSuggestion[]>>({});
+    const [lookupErrorByIndex, setLookupErrorByIndex] = useState<Record<number, string>>({});
+    const lookupTimerByIndexRef = useRef<Record<number, number>>({});
+    const lookupSerialByIndexRef = useRef<Record<number, number>>({});
+
+    useEffect(function ()
+    {
+        return function ()
+        {
+            for (let timerId of Object.values(lookupTimerByIndexRef.current))
+            {
+                window.clearTimeout(timerId);
+            }
+        };
+    }, []);
 
     function emit(
         index: number,
@@ -144,10 +172,90 @@ export function FilterForm(props: FilterFormProps)
             label: patch.label === undefined ? current.label : patch.label,
             keywordText: patch.keywordText === undefined ? current.keywordText : patch.keywordText,
             placeCode: patch.placeCode === undefined ? current.placeCode : patch.placeCode,
+            customPlaceName: patch.customPlaceName === undefined ? current.customPlaceName : patch.customPlaceName,
+            customGeoUrn: patch.customGeoUrn === undefined ? current.customGeoUrn : patch.customGeoUrn,
             degreeCode: patch.degreeCode === undefined ? current.degreeCode : patch.degreeCode,
             searchMode: patch.searchMode === undefined ? current.searchMode : patch.searchMode,
+            requireRecentActivity: patch.requireRecentActivity === undefined
+                ? current.requireRecentActivity
+                : patch.requireRecentActivity,
             enabled: patch.enabled === undefined ? current.enabled : patch.enabled
         }));
+    }
+
+    function rememberSuggestions(
+        index: number,
+        suggestionArray: PlaceSuggestion[]
+    )
+    {
+        setSuggestionByIndex(function (current)
+        {
+            return {
+                ...current,
+                [index]: suggestionArray
+            };
+        });
+    }
+
+    function rememberLookupError(
+        index: number,
+        errorText: string
+    )
+    {
+        setLookupErrorByIndex(function (current)
+        {
+            return {
+                ...current,
+                [index]: errorText
+            };
+        });
+    }
+
+    function schedulePlaceLookup(
+        index: number,
+        queryText: string
+    )
+    {
+        let existingTimerId = lookupTimerByIndexRef.current[index];
+        if (existingTimerId !== undefined)
+        {
+            window.clearTimeout(existingTimerId);
+        }
+        let trimmed = queryText.trim();
+        if (trimmed.length < 2)
+        {
+            rememberSuggestions(index, []);
+            rememberLookupError(index, "");
+            return;
+        }
+        lookupTimerByIndexRef.current[index] = window.setTimeout(function ()
+        {
+            let serial = (lookupSerialByIndexRef.current[index] ?? 0) + 1;
+            lookupSerialByIndexRef.current[index] = serial;
+            props.onLookupPlace(trimmed).then(function (placeArray)
+            {
+                if (lookupSerialByIndexRef.current[index] !== serial)
+                {
+                    return;
+                }
+                rememberSuggestions(index, placeArray);
+                rememberLookupError(
+                    index,
+                    placeArray.length === 0 ? "Nenhum lugar com esse nome." : ""
+                );
+            }).catch(function (error: unknown)
+            {
+                if (lookupSerialByIndexRef.current[index] !== serial)
+                {
+                    return;
+                }
+                rememberSuggestions(index, []);
+                rememberLookupError(
+                    index,
+                    error instanceof Error ? error.message : "Não busquei o lugar."
+                );
+            });
+        }, 350);
     }
 
     return (
@@ -163,6 +271,8 @@ export function FilterForm(props: FilterFormProps)
                 {
                     let priorityNumber = index + 1;
                     let todayKeyword = props.todayKeywordByBucket[filter.quotaBucket] ?? null;
+                    let suggestionArray = suggestionByIndex[index] ?? [];
+                    let lookupErrorText = lookupErrorByIndex[index] ?? "";
                     let shareCount = 0;
                     if (filter.enabled)
                     {
@@ -220,6 +330,46 @@ export function FilterForm(props: FilterFormProps)
                                     });
                                 }}
                             />
+                            <label className="field-label" htmlFor={`filter-role-${index}`}>
+                                Cargos
+                            </label>
+                            <p className="field-help" id={`filter-role-help-${index}`}>
+                                Escolha um modelo para acrescentar uma linha nos termos. Dá para escolher vários.
+                            </p>
+                            <select
+                                id={`filter-role-${index}`}
+                                aria-describedby={`filter-role-help-${index}`}
+                                value=""
+                                disabled={props.disabled}
+                                onChange={function (event)
+                                {
+                                    let keywordText = event.currentTarget.value;
+                                    if (keywordText.length === 0)
+                                    {
+                                        return;
+                                    }
+                                    emit(index, {
+                                        keywordText: appendKeywordLine(filter.keywordText, keywordText)
+                                    });
+                                }}
+                            >
+                                <option value="">Adicionar cargo…</option>
+                                {ROLE_TEMPLATE_GROUP_ARRAY.map(function (group)
+                                {
+                                    return (
+                                        <optgroup label={group.groupName} key={group.groupName}>
+                                            {group.templateArray.map(function (template)
+                                            {
+                                                return (
+                                                    <option value={template.keywordText} key={template.keywordText}>
+                                                        {template.label}
+                                                    </option>
+                                                );
+                                            })}
+                                        </optgroup>
+                                    );
+                                })}
+                            </select>
                             <label className="field-label" htmlFor={`filter-terms-${index}`}>
                                 Termos
                             </label>
@@ -308,6 +458,70 @@ export function FilterForm(props: FilterFormProps)
                                     })}
                                 </select>
                             </label>
+                            {filter.placeCode === "custom"
+                                ? (
+                                    <div className="custom-place">
+                                        <label className="field-label" htmlFor={`filter-place-${index}`}>
+                                            Lugar
+                                        </label>
+                                        <p className="field-help" id={`filter-place-help-${index}`}>
+                                            Digite e escolha um lugar da lista do LinkedIn. A busca usa o código desse lugar.
+                                        </p>
+                                        <input
+                                            id={`filter-place-${index}`}
+                                            type="text"
+                                            aria-describedby={`filter-place-help-${index}`}
+                                            value={filter.customPlaceName}
+                                            maxLength={80}
+                                            disabled={props.disabled}
+                                            placeholder="Ex.: Lisboa"
+                                            onChange={function (event)
+                                            {
+                                                let placeName = event.currentTarget.value;
+                                                emit(index, {
+                                                    customPlaceName: placeName,
+                                                    customGeoUrn: ""
+                                                });
+                                                schedulePlaceLookup(index, placeName);
+                                            }}
+                                        />
+                                        {filter.customGeoUrn.length > 0
+                                            ? <p className="today-keyword">Lugar confirmado no LinkedIn.</p>
+                                            : null}
+                                        {lookupErrorText.length > 0
+                                            ? <p className="field-help">{lookupErrorText}</p>
+                                            : null}
+                                        {suggestionArray.length > 0
+                                            ? (
+                                                <div className="place-suggestion-list">
+                                                    {suggestionArray.map(function (suggestion)
+                                                    {
+                                                        return (
+                                                            <button
+                                                                type="button"
+                                                                className="place-suggestion"
+                                                                key={suggestion.geoUrn}
+                                                                disabled={props.disabled}
+                                                                onClick={function ()
+                                                                {
+                                                                    emit(index, {
+                                                                        customPlaceName: suggestion.label,
+                                                                        customGeoUrn: suggestion.geoUrn
+                                                                    });
+                                                                    rememberSuggestions(index, []);
+                                                                    rememberLookupError(index, "");
+                                                                }}
+                                                            >
+                                                                {suggestion.label}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )
+                                            : null}
+                                    </div>
+                                )
+                                : null}
                             <p className="field-label" id={`filter-degree-label-${index}`}>
                                 Grau
                             </p>
@@ -345,6 +559,23 @@ export function FilterForm(props: FilterFormProps)
                                     );
                                 })}
                             </div>
+                            <label className="check is-block">
+                                <input
+                                    type="checkbox"
+                                    checked={filter.requireRecentActivity}
+                                    disabled={props.disabled}
+                                    onChange={function (event)
+                                    {
+                                        emit(index, {
+                                            requireRecentActivity: event.currentTarget.checked
+                                        });
+                                    }}
+                                />
+                                Ativo recentemente
+                            </label>
+                            <p className="field-help">
+                                A busca pede quem publicou no LinkedIn nos últimos 30 dias. Um card parado há meses fica de fora.
+                            </p>
                             {filterArray.length > 1
                                 ? (
                                     <button

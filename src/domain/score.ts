@@ -41,6 +41,10 @@ const BRAZIL_LOCATION_PATTERN = /brasil|brazil|s[aã]o paulo|rio de janeiro|belo
 
 const HIRING_SIGNAL_PATTERN = /hiring|contratando|we're hiring|estamos contratando|actively hiring|open roles|vagas abertas|recruiting for|looking for (?:engineers?|developers?)/i;
 
+const RECENT_ACTIVITY_PATTERN = /posted|publicou|compartilhou|comentou|curtiu|shared a post|commented|reacted|\b(hoje|ontem|today|yesterday)\b|\b\d+\s+(hora|horas|hour|hours|dia|dias|day|days|semana|semanas|week|weeks|h|hr|sem)\b/i;
+
+const STALE_ACTIVITY_PATTERN = /\b\d+\s+(ano|anos|year|years)\b|\b([2-9]|\d{2,})\s+(m[eê]s|meses|month|months)\b/i;
+
 const COMPANY_PATTERN_ARRAY: RegExp[] = [
     /\bnubank\b/i,
     /\bifood\b/i,
@@ -194,6 +198,45 @@ function isLocatedInBrazil(card: BucketedCard): boolean
 
 // ~~
 
+function foldLocation(text: string): string
+{
+    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+// ~~
+
+function locationContainsCustomPlace(
+    locationText: string,
+    placeName: string
+): boolean
+{
+    let primary = placeName.split(",")[0] ?? placeName;
+    let foldedPlace = foldLocation(primary).trim();
+    if (foldedPlace.length < 3)
+    {
+        return false;
+    }
+    return foldLocation(locationText).indexOf(foldedPlace) !== -1;
+}
+
+// ~~
+
+function hasRecentActivitySignal(card: BucketedCard): boolean
+{
+    return RECENT_ACTIVITY_PATTERN.test(card.insightText)
+        || HIRING_SIGNAL_PATTERN.test(card.insightText)
+        || HIRING_SIGNAL_PATTERN.test(card.headlineText);
+}
+
+// ~~
+
+function hasStaleActivitySignal(insightText: string): boolean
+{
+    return STALE_ACTIVITY_PATTERN.test(insightText);
+}
+
+// ~~
+
 function readPrimaryPlaceName(locationText: string): string
 {
     let primary = locationText.split(",")[0] ?? "";
@@ -270,6 +313,19 @@ export function findDiscardReason(
     {
         return "Parece estar no Brasil.";
     }
+    if (
+        filter.placeCode === "custom"
+        && filter.customGeoUrn.trim().length === 0
+        && filter.customPlaceName.trim().length > 0
+        && !locationContainsCustomPlace(card.locationText, filter.customPlaceName)
+    )
+    {
+        return "Fora do lugar pedido.";
+    }
+    if (filter.requireRecentActivity && hasStaleActivitySignal(card.insightText))
+    {
+        return "Sem atividade recente.";
+    }
     let place = getPlaceDefinition(filter.placeCode);
     if (place.cityName !== null && !matchesChosenCity(card.locationText, filter.placeCode))
     {
@@ -326,6 +382,10 @@ export function computeScore(
     if (hasHiringSignal(card))
     {
         score += 8;
+    }
+    if (filter.requireRecentActivity && hasRecentActivitySignal(card) && !hasHiringSignal(card))
+    {
+        score += 4;
     }
     if (filter.placeCode === "outsideBrazil" && ABROAD_SIGNAL_PATTERN.test(text))
     {

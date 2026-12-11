@@ -1,5 +1,6 @@
 // -- IMPORTS
 
+import { lookupGeoPlaces } from "./place-lookup";
 import { readLinkedInAccount } from "./account";
 import { connectFromCard } from "./connect-action";
 import { collectSentInvitations } from "./invitations-parser";
@@ -56,6 +57,24 @@ async function handleMessage(message: ExtensionRequest)
             ok: true as const,
             premium: account.premium
         };
+    }
+    if (message.type === "LOOKUP_PLACES")
+    {
+        try
+        {
+            let placeArray = await lookupGeoPlaces(message.queryText);
+            return {
+                ok: true as const,
+                placeArray: placeArray
+            };
+        }
+        catch (error: unknown)
+        {
+            return {
+                ok: false as const,
+                error: error instanceof Error ? error.message : "Não busquei o lugar."
+            };
+        }
     }
     return connectFromCard(message.profileUrl, message.noteText ?? "");
 }

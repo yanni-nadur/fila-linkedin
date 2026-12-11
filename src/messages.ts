@@ -1,5 +1,6 @@
 // -- IMPORTS
 
+import type { PlaceSuggestion } from "./domain/places";
 import type { ConnectResult } from "./domain/types";
 import type { ParsedCard } from "./domain/types";
 import type { SentInvitation } from "./domain/types";
@@ -24,11 +25,17 @@ export type ReadAccountRequest = {
     type: "READ_ACCOUNT";
 };
 
+export type LookupPlacesRequest = {
+    type: "LOOKUP_PLACES";
+    queryText: string;
+};
+
 export type ExtensionRequest =
     | ParseSearchRequest
     | ConnectRequest
     | ParseInvitationsRequest
-    | ReadAccountRequest;
+    | ReadAccountRequest
+    | LookupPlacesRequest;
 
 export type ParseSearchResponse = {
     ok: true;
@@ -58,6 +65,11 @@ export type ReadAccountResponse = {
     premium: boolean;
 };
 
+export type LookupPlacesResponse = {
+    ok: true;
+    placeArray: PlaceSuggestion[];
+};
+
 // -- FUNCTIONS
 
 export function isExtensionRequest(value: unknown): value is ExtensionRequest
@@ -70,5 +82,6 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest
     return typeName === "PARSE_SEARCH"
         || typeName === "CONNECT"
         || typeName === "PARSE_INVITATIONS"
-        || typeName === "READ_ACCOUNT";
+        || typeName === "READ_ACCOUNT"
+        || typeName === "LOOKUP_PLACES";
 }

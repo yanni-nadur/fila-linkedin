@@ -157,7 +157,7 @@ describe("score", function ()
     it("follows a custom filter for another area", function ()
     {
         let designerFilter: FilterOption = {
-            quotaBucket: filterFor("recruiterBr").quotaBucket,
+            ...filterFor("recruiterBr"),
             label: "Product design",
             keywordText: "Product Designer",
             placeCode: "brazil",
@@ -204,7 +204,7 @@ describe("score", function ()
     it("keeps a junior when the filter itself asks for that profile", function ()
     {
         let juniorFilter: FilterOption = {
-            quotaBucket: filterFor("techLeader").quotaBucket,
+            ...filterFor("techLeader"),
             label: "Júnior",
             keywordText: "Desenvolvedor Júnior",
             placeCode: "brazil",
@@ -228,7 +228,7 @@ describe("score", function ()
     it("keeps only the chosen city", function ()
     {
         let cityFilter: FilterOption = {
-            quotaBucket: filterFor("recruiterBr").quotaBucket,
+            ...filterFor("recruiterBr"),
             label: "Belo Horizonte",
             keywordText: "Tech Recruiter",
             placeCode: "beloHorizonte",
@@ -359,5 +359,72 @@ describe("score", function ()
             ...person,
             degreeText: "1º"
         }, base).discardReason).toMatch(/1º/);
+    });
+
+    it("drops a profile whose card shows old activity when that filter is on", function ()
+    {
+        let base = filterFor("recruiterBr");
+        let person = {
+            profileUrl: "https://www.linkedin.com/in/parado",
+            personName: "Perfil Parado",
+            headlineText: "Tech Recruiter",
+            locationText: "São Paulo, Brasil",
+            degreeText: "2º",
+            insightText: "Publicou há 2 anos",
+            searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22106057199%22%5D",
+            quotaBucket: base.quotaBucket
+        };
+        expect(scoreCard(person, {
+            ...base,
+            requireRecentActivity: true
+        }).discardReason).toMatch(/atividade/i);
+        expect(scoreCard(person, {
+            ...base,
+            requireRecentActivity: false
+        }).discardReason).toBeNull();
+        expect(scoreCard({
+            ...person,
+            insightText: "Publicou há 2 dias"
+        }, {
+            ...base,
+            requireRecentActivity: true
+        }).discardReason).toBeNull();
+    });
+
+    it("keeps a custom place once LinkedIn confirmed the geo id", function ()
+    {
+        let base = filterFor("recruiterBr");
+        let customFilter: FilterOption = {
+            ...base,
+            placeCode: "custom",
+            customPlaceName: "Lisboa, Portugal",
+            customGeoUrn: "100364837",
+            keywordText: "Tech Recruiter"
+        };
+        let lisbon = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/lisboa",
+            personName: "Lisboa Recruiter",
+            headlineText: "Tech Recruiter",
+            locationText: "Lisbon, Portugal",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/?geoUrn=%5B%22100364837%22%5D",
+            quotaBucket: base.quotaBucket
+        }, customFilter);
+        let typedOnly = scoreCard({
+            profileUrl: "https://www.linkedin.com/in/porto",
+            personName: "Porto Recruiter",
+            headlineText: "Tech Recruiter",
+            locationText: "Porto, Portugal",
+            degreeText: "2º",
+            insightText: "",
+            searchUrl: "https://www.linkedin.com/search/results/people/",
+            quotaBucket: base.quotaBucket
+        }, {
+            ...customFilter,
+            customGeoUrn: ""
+        });
+        expect(lisbon.discardReason).toBeNull();
+        expect(typedOnly.discardReason).toMatch(/lugar/i);
     });
 });

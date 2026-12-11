@@ -42,7 +42,7 @@ describe("guards", function ()
         let ready = guardFor(state, "2026-01-01", 10_000 + CONNECT_COOLDOWN_MS);
         expect(ready.ok).toBe(true);
 
-        for (let index = 0; index < 5; index += 1)
+        for (let index = 0; index < 6; index += 1)
         {
             let profileUrl = `https://www.linkedin.com/in/person-${index}`;
             state = withQueuedCards(state, [{
@@ -56,7 +56,7 @@ describe("guards", function ()
             }], "2026-01-01", 3);
             state = markSent(state, profileUrl, "2026-01-01", 20_000 + index);
         }
-        expect(countSentOnDate(state, "2026-01-01")).toBe(5);
+        expect(countSentOnDate(state, "2026-01-01")).toBe(6);
         expect(guardFor(state, "2026-01-01", 80_000).ok).toBe(false);
     });
 

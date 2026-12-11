@@ -24,27 +24,26 @@ type PhaseQuota = {
 
 const PHASE_QUOTA_ARRAY: PhaseQuota[] = [
     {
-        recruiterBr: 3,
+        recruiterBr: 4,
         recruiterAbroad: 1,
         techLeader: 1,
-        dailyTotal: 5
-    },
-    {
-        recruiterBr: 4,
-        recruiterAbroad: 2,
-        techLeader: 2,
-        dailyTotal: 8
+        dailyTotal: 6
     },
     {
         recruiterBr: 5,
         recruiterAbroad: 2,
+        techLeader: 2,
+        dailyTotal: 9
+    },
+    {
+        recruiterBr: 6,
+        recruiterAbroad: 3,
         techLeader: 3,
-        dailyTotal: 10
+        dailyTotal: 12
     }
 ];
 
-const FIRST_WEEK_CAP = 40;
-const LATER_WEEK_CAP = 50;
+const DAYS_PER_WEEK = 7;
 const WEEKLY_CAP_FLOOR = 25;
 const WEEKLY_CAP_STEP = 10;
 
@@ -104,9 +103,7 @@ export function getQuotaForDay(
     }
 
     let phase = PHASE_QUOTA_ARRAY[phaseIndex];
-    let weekIndex = getWeekIndex(dayNumber);
-    let weeklyBase = weekIndex === 0 ? FIRST_WEEK_CAP : LATER_WEEK_CAP;
-    let weeklyCap = weeklyBase - (capStepDown * WEEKLY_CAP_STEP);
+    let weeklyCap = (phase.dailyTotal * DAYS_PER_WEEK) - (capStepDown * WEEKLY_CAP_STEP);
     if (weeklyCap < WEEKLY_CAP_FLOOR)
     {
         weeklyCap = WEEKLY_CAP_FLOOR;

@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { addFilter } from "./filters";
+import { appendKeywordLine } from "./filters";
 import { applyNoteTemplate } from "./filters";
 import { canAddFilter } from "./filters";
 import { getDefaultFilterSettings } from "./filters";
@@ -225,5 +226,58 @@ describe("filters", function ()
         };
         let approximateUrl = getSearchPlanForDay(1, filterArray)[0].url;
         expect(new URL(approximateUrl).searchParams.get("keywords")).toBe("Tech Recruiter");
+    });
+
+    it("adds a role template once and asks LinkedIn for recent posts", function ()
+    {
+        expect(appendKeywordLine("Tech Recruiter", "Tech Lead")).toBe("Tech Recruiter\nTech Lead");
+        expect(appendKeywordLine("Tech Recruiter", "tech recruiter")).toBe("Tech Recruiter");
+        expect(appendKeywordLine("  \n", "Desenvolvedor Java")).toBe("Desenvolvedor Java");
+        let filterArray = getDefaultFilterSettings();
+        expect(filterArray[0].requireRecentActivity).toBe(true);
+        expect(getSearchPlanForDay(1, filterArray)[0].url).toContain("postedOnLinkedin");
+        filterArray[0] = {
+            ...filterArray[0],
+            requireRecentActivity: false
+        };
+        expect(getSearchPlanForDay(1, filterArray)[0].url).not.toContain("postedOnLinkedin");
+        expect(normalizeFilterSettings({
+            optionArray: [
+                {
+                    requireRecentActivity: false
+                }
+            ]
+        })[0].requireRecentActivity).toBe(false);
+    });
+
+    it("uses a custom geo id when the place was confirmed", function ()
+    {
+        let filterArray = getDefaultFilterSettings();
+        filterArray[0] = {
+            ...filterArray[0],
+            placeCode: "custom",
+            customPlaceName: "Lisboa, Portugal",
+            customGeoUrn: "100364837",
+            keywordText: "Tech Recruiter",
+            enabled: true
+        };
+        let url = getSearchPlanForDay(1, filterArray)[0].url;
+        expect(url).toContain("100364837");
+        expect(normalizeFilterSettings({
+            optionArray: [
+                {
+                    placeCode: "custom",
+                    customPlaceName: "  Lisboa  ",
+                    customGeoUrn: "100364837"
+                }
+            ]
+        })[0].customPlaceName).toBe("Lisboa");
+        expect(normalizeFilterSettings({
+            optionArray: [
+                {
+                    customGeoUrn: "not-an-id"
+                }
+            ]
+        })[0].customGeoUrn).toBe("");
     });
 });

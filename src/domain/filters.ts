@@ -16,7 +16,8 @@ export type FilterPlaceCode =
     | "brasilia"
     | "recife"
     | "florianopolis"
-    | "campinas";
+    | "campinas"
+    | "custom";
 
 export type DegreeCode = "secondAndThird" | "second" | "third";
 
@@ -27,9 +28,22 @@ export type FilterOption = {
     label: string;
     keywordText: string;
     placeCode: FilterPlaceCode;
+    customPlaceName: string;
+    customGeoUrn: string;
     degreeCode: DegreeCode;
     searchMode: SearchModeCode;
+    requireRecentActivity: boolean;
     enabled: boolean;
+};
+
+export type RoleTemplate = {
+    label: string;
+    keywordText: string;
+};
+
+export type RoleTemplateGroup = {
+    groupName: string;
+    templateArray: RoleTemplate[];
 };
 
 export type PlaceDefinition = {
@@ -43,6 +57,7 @@ export type PlaceDefinition = {
 
 const LABEL_LIMIT = 48;
 const KEYWORD_LIMIT = 1500;
+const CUSTOM_PLACE_LIMIT = 80;
 export const NOTE_TEMPLATE_LIMIT = 200;
 export const MAX_FILTER_COUNT = 3;
 export const FILTER_ID_ARRAY = [
@@ -131,6 +146,12 @@ export const PLACE_DEFINITION_ARRAY: PlaceDefinition[] = [
         label: "Campinas",
         geoUrn: "103451405",
         cityName: "campinas"
+    },
+    {
+        placeCode: "custom",
+        label: "Outro lugar",
+        geoUrn: null,
+        cityName: null
     }
 ];
 
@@ -147,6 +168,46 @@ const TOKEN_STOPWORD_SET = new Set([
     "with"
 ]);
 
+export const ROLE_TEMPLATE_GROUP_ARRAY: RoleTemplateGroup[] = [
+    {
+        groupName: "Recrutamento",
+        templateArray: [
+            { label: "Tech Recruiter", keywordText: "Tech Recruiter" },
+            { label: "Technical Recruiter", keywordText: "Technical Recruiter" },
+            { label: "Talent Acquisition", keywordText: "Talent Acquisition" },
+            { label: "Recrutador Tech", keywordText: "Recrutador Tech" },
+            { label: "Recrutador de TI", keywordText: "Recrutador de TI" }
+        ]
+    },
+    {
+        groupName: "Liderança",
+        templateArray: [
+            { label: "Tech Lead", keywordText: "Tech Lead" },
+            { label: "Engineering Manager", keywordText: "Engineering Manager" },
+            { label: "CTO", keywordText: "CTO" },
+            { label: "Head of Engineering", keywordText: "Head of Engineering" },
+            { label: "Diretor de Tecnologia", keywordText: "Diretor de Tecnologia" },
+            { label: "Gerente de Engenharia", keywordText: "Gerente de Engenharia" },
+            { label: "Líder Técnico", keywordText: "Líder Técnico" }
+        ]
+    },
+    {
+        groupName: "Desenvolvimento",
+        templateArray: [
+            { label: "Desenvolvedor Java", keywordText: "Desenvolvedor Java" },
+            { label: "Desenvolvedor .NET", keywordText: "Desenvolvedor .NET" },
+            { label: "Desenvolvedor Node.js", keywordText: "Desenvolvedor Node.js" },
+            { label: "Desenvolvedor React", keywordText: "Desenvolvedor React" },
+            { label: "Engenheiro de Software", keywordText: "Engenheiro de Software" },
+            { label: "Software Engineer", keywordText: "Software Engineer" },
+            { label: "Desenvolvedor Full Stack", keywordText: "Desenvolvedor Full Stack" },
+            { label: "Arquiteto de Software", keywordText: "Arquiteto de Software" },
+            { label: "Data Engineer", keywordText: "Data Engineer" },
+            { label: "DevOps", keywordText: "DevOps" }
+        ]
+    }
+];
+
 const FILTER_TEMPLATE_ARRAY: Array<Omit<FilterOption, "quotaBucket">> = [
     {
         label: "Recrutador tech BR",
@@ -161,8 +222,11 @@ const FILTER_TEMPLATE_ARRAY: Array<Omit<FilterOption, "quotaBucket">> = [
             "Tech Talent Acquisition"
         ].join("\n"),
         placeCode: "brazil",
+        customPlaceName: "",
+        customGeoUrn: "",
         degreeCode: "secondAndThird",
         searchMode: "approximate",
+        requireRecentActivity: true,
         enabled: true
     },
     {
@@ -177,8 +241,11 @@ const FILTER_TEMPLATE_ARRAY: Array<Omit<FilterOption, "quotaBucket">> = [
             "Talent Acquisition LATAM"
         ].join("\n"),
         placeCode: "outsideBrazil",
+        customPlaceName: "",
+        customGeoUrn: "",
         degreeCode: "secondAndThird",
         searchMode: "approximate",
+        requireRecentActivity: true,
         enabled: true
     },
     {
@@ -195,8 +262,11 @@ const FILTER_TEMPLATE_ARRAY: Array<Omit<FilterOption, "quotaBucket">> = [
             "Líder Técnico"
         ].join("\n"),
         placeCode: "brazil",
+        customPlaceName: "",
+        customGeoUrn: "",
         degreeCode: "second",
         searchMode: "approximate",
+        requireRecentActivity: true,
         enabled: true
     }
 ];
@@ -207,8 +277,11 @@ function blankTemplate(): Omit<FilterOption, "quotaBucket">
         label: "",
         keywordText: "",
         placeCode: "brazil",
+        customPlaceName: "",
+        customGeoUrn: "",
         degreeCode: "secondAndThird",
         searchMode: "approximate",
+        requireRecentActivity: true,
         enabled: true
     };
 }
@@ -222,8 +295,11 @@ function copyFilter(filter: FilterOption): FilterOption
         label: filter.label,
         keywordText: filter.keywordText,
         placeCode: filter.placeCode,
+        customPlaceName: filter.customPlaceName,
+        customGeoUrn: filter.customGeoUrn,
         degreeCode: filter.degreeCode,
         searchMode: filter.searchMode,
+        requireRecentActivity: filter.requireRecentActivity,
         enabled: filter.enabled
     };
 }
@@ -318,8 +394,11 @@ export function getPositionSignature(filterArray: FilterOption[]): string
             filter.label.trim(),
             filter.keywordText.replace(/\r\n/g, "\n").trim(),
             filter.placeCode,
+            filter.customPlaceName.trim(),
+            filter.customGeoUrn.trim(),
             filter.degreeCode,
             filter.searchMode,
+            filter.requireRecentActivity ? "1" : "0",
             filter.enabled ? "1" : "0"
         ].join("\u001f"));
     }
@@ -352,8 +431,11 @@ function buildFilter(
         label: template.label,
         keywordText: template.keywordText,
         placeCode: template.placeCode,
+        customPlaceName: template.customPlaceName,
+        customGeoUrn: template.customGeoUrn,
         degreeCode: template.degreeCode,
         searchMode: template.searchMode,
+        requireRecentActivity: template.requireRecentActivity,
         enabled: template.enabled
     };
 }
@@ -369,8 +451,11 @@ function templateForIndex(index: number): Omit<FilterOption, "quotaBucket">
             label: template.label,
             keywordText: template.keywordText,
             placeCode: template.placeCode,
+            customPlaceName: template.customPlaceName,
+            customGeoUrn: template.customGeoUrn,
             degreeCode: template.degreeCode,
             searchMode: template.searchMode,
+            requireRecentActivity: template.requireRecentActivity,
             enabled: template.enabled
         };
     }
@@ -494,6 +579,40 @@ export function parseKeywordArray(keywordText: string): string[]
         }
     }
     return keywordArray;
+}
+
+// ~~
+
+export function appendKeywordLine(
+    keywordText: string,
+    line: string
+): string
+{
+    let nextLine = line.trim().replace(/\s+/g, " ");
+    if (nextLine.length === 0)
+    {
+        return keywordText;
+    }
+    let keywordArray = parseKeywordArray(keywordText);
+    let foldedLine = foldText(nextLine);
+    for (let keyword of keywordArray)
+    {
+        if (foldText(keyword) === foldedLine)
+        {
+            return keywordText;
+        }
+    }
+    let trimmed = keywordText.replace(/[ \t]+$/g, "").replace(/\n+$/g, "");
+    if (trimmed.trim().length === 0)
+    {
+        return nextLine;
+    }
+    let nextText = `${trimmed}\n${nextLine}`;
+    if (nextText.length > KEYWORD_LIMIT)
+    {
+        return keywordText;
+    }
+    return nextText;
 }
 
 // ~~
@@ -653,6 +772,43 @@ function readDegreeCode(
 
 // ~~
 
+function readCustomPlaceName(value: unknown): string
+{
+    return readBoundedText(value, "", CUSTOM_PLACE_LIMIT).trim();
+}
+
+// ~~
+
+function readCustomGeoUrn(value: unknown): string
+{
+    if (typeof value !== "string")
+    {
+        return "";
+    }
+    let trimmed = value.trim();
+    if (!/^\d{3,20}$/.test(trimmed))
+    {
+        return "";
+    }
+    return trimmed;
+}
+
+// ~~
+
+function readRecentActivity(
+    value: unknown,
+    fallback: boolean
+): boolean
+{
+    if (typeof value === "boolean")
+    {
+        return value;
+    }
+    return fallback;
+}
+
+// ~~
+
 function readPlaceCode(
     value: unknown,
     fallback: FilterPlaceCode
@@ -741,12 +897,18 @@ function normalizeOption(
         label: readBoundedText(record.label, fallback.label, LABEL_LIMIT),
         keywordText: readBoundedText(record.keywordText, fallback.keywordText, KEYWORD_LIMIT),
         placeCode: readPlaceCode(record.placeCode, fallback.placeCode),
+        customPlaceName: readCustomPlaceName(record.customPlaceName),
+        customGeoUrn: readCustomGeoUrn(record.customGeoUrn),
         degreeCode: readDegreeCode(
             record.degreeCode,
             record.secondDegreeOnly,
             fallback.degreeCode
         ),
         searchMode: readSearchMode(record.searchMode, fallback.searchMode),
+        requireRecentActivity: readRecentActivity(
+            record.requireRecentActivity,
+            fallback.requireRecentActivity
+        ),
         enabled: typeof record.enabled === "boolean"
             ? record.enabled
             : fallback.enabled
